@@ -113,6 +113,8 @@ function! VimtexSyntaxCore_init_rules() abort " {{{1
         \_texMathBackslash,
         \@NoSpell
 
+  syntax cluster texMathZoneGroup contains=@texClusterMath
+
   " }}}2
 
   " {{{2 TeX symbols and special characters

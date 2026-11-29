@@ -63,6 +63,29 @@ local function init_lazy_modules(disabled)
       require("vimtex.context").menu()
     end, { buffer = true })
   end
+  if
+    not disabled.preview
+    and vim.bo.filetype == "tex"
+    and vim.fn.empty(vim.g.vimtex_preview_enabled) == 0
+  then
+    vim.api.nvim_buf_create_user_command(0, "VimtexPreviewToggle", function()
+      require("vimtex.preview").toggle()
+    end, {})
+    vim.api.nvim_buf_create_user_command(
+      0,
+      "VimtexPreviewClearCache",
+      function()
+        require("vimtex.preview").clear_cache()
+      end,
+      {}
+    )
+    vim.keymap.set(
+      "n",
+      "<plug>(vimtex-preview-toggle)",
+      "<cmd>VimtexPreviewToggle<cr>",
+      { buffer = true }
+    )
+  end
   if not disabled.doc and module_enabled "doc" then
     vim.api.nvim_buf_create_user_command(0, "VimtexDocPackage", function(opts)
       require("vimtex.doc").package(opts.args)
@@ -312,6 +335,9 @@ local function mappings()
   if vim.g.vimtex_toc_enabled == 1 then
     prefixed("n", "t", "<plug>(vimtex-toc-open)")
     prefixed("n", "T", "<plug>(vimtex-toc-toggle)")
+  end
+  if vim.fn.exists ":VimtexPreviewToggle" == 2 then
+    prefixed("n", "p", "<plug>(vimtex-preview-toggle)", true)
   end
   if vim.b.vimtex.viewer then
     prefixed("n", "v", "<plug>(vimtex-view)")

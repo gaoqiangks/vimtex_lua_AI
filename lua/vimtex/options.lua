@@ -649,6 +649,13 @@ local defaults = {
     input = "nvim",
     select = "nvim",
   },
+  vimtex_preview_enabled = vim.fn.has "nvim-0.13",
+  vimtex_preview_delay = 150,
+  vimtex_preview_color = "",
+  vimtex_preview_cell_height = 24,
+  vimtex_view_lektra_exe = "lektra",
+  vimtex_view_lektra_options = "",
+  vimtex_view_lektra_use_synctex = 1,
   vimtex_view_automatic = 1,
   vimtex_view_enabled = 1,
   vimtex_view_forward_search_on_start = 1,
@@ -683,6 +690,8 @@ local highlights = {
   VimtexInfoTitle = "PreProc",
   VimtexInfoKey = "PreProc",
   VimtexInfoValue = "Statement",
+  VimtexPreviewBorder = "NonText",
+  VimtexPreviewError = "WarningMsg",
   VimtexMsg = "ModeMsg",
   VimtexSuccess = "Statement",
   VimtexTodo = "Todo",
@@ -773,6 +782,14 @@ function M.init()
     elseif type(default) == "table" and type(current) == "table" then
       vim.g[name] = vim.tbl_deep_extend("keep", current, default)
     end
+  end
+
+  if
+    vim.fn.empty(vim.g.vimtex_preview_enabled) == 0
+    and vim.fn.has "nvim-0.13" == 0
+  then
+    vim.g.vimtex_preview_enabled = 0
+    require("vimtex.log").warning "g:vimtex_preview_enabled requires Neovim 0.13 or later"
   end
 
   if not context_was_set then

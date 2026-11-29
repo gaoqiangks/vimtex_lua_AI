@@ -45,6 +45,27 @@ let g:vimtex_subfile_start_local = 1
 call v:lua.require('vimtex.test').main('test-subfiles/sub/sub3.tex', 'test-subfiles/sub/sub3.tex')
 let g:vimtex_subfile_start_local = 0
 
+" An open project can claim a shared file above its own directory, even
+" after switching to an unrelated buffer. Explicit roots and directory
+" discovery still take precedence over an open project's source list.
+let s:root = tempname()
+call mkdir(s:root . '/sub', 'p')
+let s:shared = s:root . '/macros.tex'
+let s:main = s:root . '/sub/main.tex'
+call writefile(['% shared macros'], s:shared)
+call writefile(['\documentclass{article}', '\input{../macros}',
+      \ '\begin{document}', '\end{document}'], s:main)
+call v:lua.require('vimtex.test').main(s:shared, s:shared)
+execute 'silent edit' fnameescape(s:main)
+silent edit simple.tex
+call v:lua.require('vimtex.test').main(s:shared, s:main)
+let s:nearby = s:root . '/nearby.tex'
+call writefile(['\documentclass{article}', '\input{macros}',
+      \ '\begin{document}', '\end{document}'], s:nearby)
+call v:lua.require('vimtex.test').main(s:shared, s:nearby)
+silent %bwipeout!
+call delete(s:root, 'rf')
+
 " Test mainfile specified in .latexmrc
 call v:lua.require('vimtex.test').main('test-latexmk/preamble.tex', 'test-latexmk/main.tex')
 

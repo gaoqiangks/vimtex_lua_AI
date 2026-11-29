@@ -25,4 +25,10 @@ call assert_true(v:lua.require('vimtex.syntax').in_group('texTabularChar', 133, 
 call assert_true(v:lua.require('vimtex.syntax').in_group('texSpecialChar', 133, 6))
 call assert_true(v:lua.require('vimtex.syntax').in_group('texCmdAccent', 133, 11))
 
+enew
+setlocal syntax=mediawiki
+call setline(1, '<math>\frac{a}{b}</math>')
+call assert_match('@texClusterMath', execute('syntax list @texMathZoneGroup'))
+call assert_true(v:lua.require('vimtex.syntax').in_group('texMathCmd', 1, 10))
+
 call v:lua.require('vimtex.test').finished()

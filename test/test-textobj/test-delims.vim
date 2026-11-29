@@ -57,4 +57,9 @@ call v:lua.require('vimtex.test').keys('$bdid',
       \ '\caption{}'
       \)
 
+let g:vimtex_syntax_enabled = 0
+for s:object in ['i$', 'a$']
+  call v:lua.require('vimtex.test').keys('d' . s:object, '$x$', '$x$')
+  call assert_match('required for i\$ and a\$', v:lua.require('vimtex.log').get()[-1].msg[0])
+endfor
 call v:lua.require('vimtex.test').finished()

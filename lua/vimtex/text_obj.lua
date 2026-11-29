@@ -248,6 +248,10 @@ local function visual_delimited(inner, kind, start)
 end
 
 function M.delimited(inner, visual, kind)
+  if kind == "math" and vim.g.vimtex_syntax_enabled == 0 then
+    require("vimtex.log").warning "g:vimtex_syntax_enabled is required for i$ and a$"
+    return
+  end
   local object, previous = {}, {}
   local saved, start = pos.get_cursor(), vim.fn.getpos "'>"
   local count = kind == "math" and 1 or vim.v.count1

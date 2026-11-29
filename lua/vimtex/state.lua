@@ -299,10 +299,6 @@ local function get_main()
       return candidate, "subfiles", {}
     end
   end
-  candidate = existing_project_main()
-  if candidate ~= "" then
-    return candidate, "existing project sources", {}
-  end
   candidate = latexmain()
   if candidate ~= "" then
     return candidate, "latexmain specifier", {}
@@ -325,6 +321,10 @@ local function get_main()
       vim.bo.filetype == "tex" and "recursive search"
         or "recursive search (bib)",
       {}
+  end
+  candidate = existing_project_main()
+  if candidate ~= "" then
+    return candidate, "existing project sources", {}
   end
   if vim.bo.filetype == "bib" then
     local id = vim.fn.getbufvar(vim.fn.bufnr "#", "vimtex_id", -1)

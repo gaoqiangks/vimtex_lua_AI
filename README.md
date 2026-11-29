@@ -339,7 +339,10 @@ by default and must be manually enabled.
   - internal method
   - [pplatex](https://github.com/stefanhepp/pplatex)
 - Compilation of selected part of document
+- Live preview of math and `tikz-cd` diagrams under the cursor with
+  `:VimtexPreviewToggle` (Neovim 0.13+, see `:help vimtex-preview`)
 - Support for several PDF viewers with forward search
+  - [Lektra](https://dheerajshenoy.github.io/lektra/)
   - [MuPDF](http://www.mupdf.com/)
   - [Okular](https://okular.kde.org/)
   - [qpdfview](https://launchpad.net/qpdfview)
@@ -350,7 +353,7 @@ by default and must be manually enabled.
   - Other viewers are supported through a general interface
 - Completion of
   - citations
-  - labels
+  - labels, including `\zcref` and `\zcpageref`
   - commands
   - file names for figures, input/include, includepdf, includestandalone
   - glossary entries

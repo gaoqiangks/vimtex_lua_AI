@@ -97,6 +97,7 @@ CONTENTS                                                      *vimtex-contents*
     Viewer configuration                        |vimtex-view-configuration|
       Evince                                    |vimtex-view-evince|
       Galley                                    |vimtex-view-galley|
+      Lektra                                    |vimtex-view-lektra|
       MuPDF                                     |vimtex-view-mupdf|
       Okular                                    |vimtex-view-okular|
       qpdfview                                  |vimtex-view-qpdfview|
@@ -109,6 +110,7 @@ CONTENTS                                                      *vimtex-contents*
     Synctex                                     |vimtex-synctex|
       Forward search                            |vimtex-synctex-forward-search|
       Inverse search                            |vimtex-synctex-inverse-search|
+  Live preview                                  |vimtex-preview|
   LaTeX Documentation                           |vimtex-latexdoc|
   Context menu                                  |vimtex-context-menu|
     Citation context                            |vimtex-context-citation|
@@ -165,6 +167,7 @@ FEATURE OVERVIEW                                              *vimtex-features*
   - `qpdfview`
   - `SumatraPDF`
   - Other viewers are supported through a general interface
+- Live preview of math and `tikz-cd` diagrams under the cursor (Neovim only)
 - Completion of
   - citations
   - labels
@@ -361,6 +364,7 @@ then described in more detail:
 4. File `.latexmain` specifier
 5. Local `latexmkrc` file specifier (from `@default_files` option)
 6. Directory scan
+7. Source of an open project
 
                                                                  *b:vimtex_main*
 Buffer variable ~
@@ -511,7 +515,37 @@ Directory scan ~
   Note: Recursive directory descents are not performed to find the main file.
         That is, if the current file is `./B/chapter.tex` then `./A/main.tex`
         will not be found as the main file, because the descent to
-        subdirectory `./A/` is not performed.
+        subdirectory `./A/` is not performed. Such a main file may still be
+        detected by the last method, see |vimtex-main-open-project|.
+
+                                                     *vimtex-main-open-project*
+Source of an open project ~
+  As a last resort, before falling back to regarding the current file as its
+  own main file, VimTeX checks whether the current file is listed as a source
+  of an already open project. If it is, that project's main file is used.
+
+  This is the only method that can detect a main file which lives in
+  a subdirectory relative to the current file, since the directory scan only
+  searches upwards. A typical example is a shared macro file that is included
+  from a project further down the directory tree: >
+
+    macros.tex
+    project/
+      main.tex          \input{../macros}
+<
+  Here, opening `macros.tex` on its own gives no indication of which project
+  it belongs to. But if `project/main.tex` is already open, VimTeX will
+  connect `macros.tex` to that project.
+
+  Note: Unlike the other methods, this one depends on which projects happen to
+        be open. Opening `macros.tex` before `project/main.tex` will therefore
+        give a different result than opening it after. If the file is a source
+        of several open projects, the main file is selected as described in
+        |g:vimtex_main_choose_first|.
+
+  Note: A file that is included by a project through an explicit declaration,
+        e.g. |vimtex-tex-root|, is not affected by this method, since such
+        declarations are applied first.
 
 ------------------------------------------------------------------------------
 SUPPORT FOR TEX DIRECTIVES                              *vimtex-tex-directives*
@@ -892,6 +926,7 @@ This feature is explained in more detail later, see |vimtex-imaps|.
    <localleader>lX  |<plug>(vimtex-reload-state)|                   `n`
    <localleader>ls  |<plug>(vimtex-toggle-main)|                    `n`
    <localleader>la  |<plug>(vimtex-context-menu)|                   `n`
+   <localleader>lp  |<plug>(vimtex-preview-toggle)|                 `n`
    dse              |<plug>(vimtex-env-delete)|                     `n`
    dsc              |<plug>(vimtex-cmd-delete)|                     `n`
    ds$              |<plug>(vimtex-env-delete-math)|                `n`
@@ -2583,6 +2618,48 @@ OPTIONS                                                        *vimtex-options*
 
   Default: 1
 
+*g:vimtex_preview_enabled*
+  Use this option to disable the live preview feature, see |vimtex-preview|.
+  The feature requires Neovim 0.13 or later. If the option is set to 1 for
+  an older version of Neovim, then VimTeX shows a warning and resets
+  the option to 0.
+
+  Default value:
+
+    Neovim 0.13+: 1
+    Older Neovim: 0
+
+*g:vimtex_preview_cell_height*
+  The height of a terminal cell in pixels. The preview images are rendered
+  with this resolution, such that the terminal can show them without scaling.
+  If the value is wrong, the images are scaled by the terminal, which may make
+  thin lines disappear in some terminals (e.g. WezTerm).
+
+  Many terminals report the cell size in pixels if one runs the following in
+  a shell: >bash
+
+    printf '\e[16t'
+<
+  The answer ends with `H;Wt`, e.g. `22;11t`, where `H` is the cell height
+  and `W` is the cell width. Depending on the shell, the answer may be shown
+  only partially. On displays with scaling (e.g. HiDPI), use the size in
+  device pixels.
+
+  Default value: 24
+
+*g:vimtex_preview_color*
+  The foreground color of the rendered math, as a hex string such as
+  `'#ebdbb2'`. When empty, the foreground color of the |hl-Normal| group is
+  used, or black/white depending on 'background' if it is not defined.
+
+  Default value: `''`
+
+*g:vimtex_preview_delay*
+  Delay in milliseconds after the cursor has moved or the text has changed
+  before the preview is updated.
+
+  Default value: 150
+
 *g:vimtex_quickfix_enabled*
   Use this option to disable/enable the quickfix integration.
 
@@ -3611,8 +3688,9 @@ OPTIONS                                                        *vimtex-options*
   search to the current cursor position.
 
   Note: This option is only relevant when |g:vimtex_view_method| is set to
-        either `mupdf`, `zathura`. See also the specific viewer sections for
-        more info: |vimtex-view-mupdf|, |vimtex-view-zathura|.
+        either `lektra`, `mupdf`, `zathura`. See also the specific viewer
+        sections for more info: |vimtex-view-lektra|, |vimtex-view-mupdf|,
+        |vimtex-view-zathura|.
 
   Default value: 1
 
@@ -3636,7 +3714,9 @@ OPTIONS                                                        *vimtex-options*
   Possible values:
     * `'general'`
     * `'galley'`            |vimtex-view-galley|
+    * `'lektra'`            |vimtex-view-lektra|
     * `'mupdf'`             |vimtex-view-mupdf|
+    * `'sioyek'`            |vimtex-view-sioyek|
     * `'skim'`              |vimtex-view-skim|
     * `'zathura'`           |vimtex-view-zathura|
     * `'zathura_simple'`    |vimtex-view-zathura-simple|
@@ -3684,6 +3764,31 @@ OPTIONS                                                        *vimtex-options*
   opened.
 
   Default value: `''`
+
+*g:vimtex_view_lektra_exe*
+  The name or path of the Lektra executable (|vimtex-view-lektra|). The default
+  should usually work, but in some cases it can be useful or necessary to
+  specify the executable directly, e.g. if one uses an AppImage release.
+  Unless the executable location is available in `PATH` one must use an
+  absolute path here.
+
+  Default value: `'lektra'`
+
+*g:vimtex_view_lektra_options*
+  Set additional command-line options for Lektra (|vimtex-view-lektra|). The
+  options are only applied when VimTeX starts a new Lektra instance. E.g.: >vim
+
+    let g:vimtex_view_lektra_options = '--layout single'
+<
+  Default value: `''`
+
+*g:vimtex_view_lektra_use_synctex*
+  Set this option to 0 to disable the synctex features of Lektra
+  (|vimtex-view-lektra|), i.e. forward search. VimTeX automatically disables
+  the synctex features if Lektra was compiled without synctex support, so this
+  option is only necessary if one wants to disable them explicitly.
+
+  Default value: 1
 
 *g:vimtex_view_sioyek_exe*
   The name or path of the Sioyek executable. The default should usually work,
@@ -3954,6 +4059,14 @@ COMMANDS                                                      *vimtex-commands*
                                              *<plug>(vimtex-view)*
 :VimtexView               View `pdf` for current project, perform forward
                           search if available.
+
+                                             *:VimtexPreviewToggle*
+                                             *<plug>(vimtex-preview-toggle)*
+:VimtexPreviewToggle      Toggle the live preview for the current buffer, see
+                          |vimtex-preview|.
+
+                                             *:VimtexPreviewClearCache*
+:VimtexPreviewClearCache  Remove all cached preview images.
 
                                              *:VimtexReload*
                                              *<plug>(vimtex-reload)*
@@ -5247,6 +5360,8 @@ SYNTAX HIGHLIGHTING                                             *vimtex-syntax*
 VimTeX provides a core syntax plugin combined with package specific addons.
 The syntax plugin aims to be both consistent, structured, and efficient. The
 package specific addons are generally only loaded when applicable.
+External syntax files can embed math highlighting with the cluster
+`@texClusterMath` or its legacy alias `@texMathZoneGroup`.
 
 In these modern times, a lot of people have started to rely on Tree-sitter for
 syntax highlighting (and more). Thus, it is pertinent to mention that a couple
@@ -6390,6 +6505,46 @@ Associated settings:
 * |g:vimtex_view_galley_activate|
 * |g:vimtex_view_galley_sync|
 
+                                                           *vimtex-view-lektra*
+Lektra ~
+https://dheerajshenoy.github.io/lektra/
+Lektra is a high-performance, keyboard-driven document and image viewer built
+with Qt and MuPDF. It supports both forward and inverse search, and it works
+on both Xorg and Wayland.
+
+Configuration: >vim
+  let g:vimtex_view_method = 'lektra'
+
+Note: Lektra must be compiled with synctex support for forward and inverse
+      search to work. VimTeX detects this automatically and warns if the
+      support is missing.
+
+VimTeX starts Lektra with the `--single-instance` and `--socket` options, where
+the socket name is derived from the path of the PDF file. This allows VimTeX to
+reuse a running Lektra instance for the relevant PDF file, both for forward
+searches and for repeated |:VimtexView| commands.
+
+Inverse search can not be configured from the command line, and must therefore
+be specified in the Lektra configuration file, typically
+`$XDG_CONFIG_HOME/lektra/config.toml`. Use the `editor_command` that matches
+Neovim: >toml
+
+  [synctex]
+  enabled = true
+  editor_command = "nvim --headless -c \"VimtexInverseSearch %l '%f'\""
+<
+Inverse search is by default activated with `Shift`-click in the PDF; this can
+be changed with the `synctex_jump` keybinding in the Lektra configuration file.
+For more info, see |vimtex-synctex-inverse-search|.
+
+Note: The interpolation variables for Lektra configuration of inverse search
+      are `%l` and `%f`. Lektra does not provide the column number.
+
+Associated settings:
+* |g:vimtex_view_lektra_exe|
+* |g:vimtex_view_lektra_options|
+* |g:vimtex_view_lektra_use_synctex|
+
                                                             *vimtex-view-mupdf*
 MuPDF ~
 https://www.mupdf.com/
@@ -6751,6 +6906,88 @@ Note: Many plugin managers provide mechanisms to lazy load plugins. There is
 
 Note: You may need to add the installation prefix for Vim/Neovim, for example
       `/opt/homebrew/bin`, in your PDF viewer if inverse search does not work.
+
+==============================================================================
+LIVE PREVIEW                                                   *vimtex-preview*
+
+VimTeX can show a rendered image of the LaTeX code under the cursor directly
+below the source in the buffer. The preview follows the cursor and is updated
+as you type. The rest of the buffer stays as plain text. This is inspired by
+org-latex-preview in Emacs. Currently, math and `tikz-cd` diagrams are
+previewed.
+
+Requirements:
+- Neovim 0.13 or later, since the feature uses the experimental |vim.ui.img|
+  API.
+- A terminal that supports the kitty graphics protocol, e.g. kitty, Ghostty,
+  or WezTerm.
+- The TeX engine (see below), the `preview` LaTeX package and `pdftocairo`
+  from Poppler.
+
+Note: The preview does not work inside tmux, since |vim.ui.img| does not
+      support tmux.
+
+The preview is toggled per buffer with |:VimtexPreviewToggle|, which is mapped
+to `<localleader>lp` by default. To enable it automatically, one may use the
+|VimtexEventInitPost| event and `vimtex#preview#enable()`, which does
+nothing if the preview is not available or already enabled: >vim
+
+  augroup vimtex_config
+    autocmd!
+    autocmd User VimtexEventInitPost call vimtex#preview#enable()
+  augroup END
+<
+When the cursor is inside math, i.e. `$...$`, `\(...\)`, `\[...\]`, `$$...$$`
+or a math environment such as `equation` or `align`, the math is compiled into
+a small document and rendered as a PNG image. The document uses the preamble
+of the current project (as for |:VimtexCompileSelected|), which means that
+custom macros and packages loaded in the preamble work as expected. Macros
+that are defined after `\begin{document}` are not available.
+
+A `tikzcd` environment from the `tikz-cd` package is also previewed when it is
+not inside math. It is then typeset in display math, as one usually does. The
+package must be loaded in the preamble.
+
+The document is compiled with `pdflatex`, `lualatex` or `xelatex`, chosen to
+match the project. For |vimtex-compiler-latexmk| and
+|vimtex-compiler-latexrun|, VimTeX uses the engine of the compiler, which
+respects e.g. the TeX program directive (|vimtex-tex-program|) and `$pdf_mode`
+in `latexmkrc`. For other compilers, only the TeX program directive is used.
+The engine is determined when the preview is enabled.
+
+Displayed math is typeset in display style, and alignment environments are
+converted to their inner variant, e.g. `align` becomes `aligned`. Labels and
+tags are removed. Other math environments are typeset as they are.
+
+The images are cached in the `preview` directory under |g:vimtex_cache_root|.
+Use |:VimtexPreviewClearCache| to clear the cache.
+
+If compilation fails, a message with the path to the log file is shown below
+the math. While typing, the previous image is kept until the math compiles
+again.
+
+The image is shown with roughly the same size as the source text: one line of
+10 pt text in the document corresponds to one line in the terminal. VimTeX
+assumes that cells are twice as high as they are wide, and the cell height is
+given by |g:vimtex_preview_cell_height|. Images that are wider than the window
+are scaled down.
+
+Note: The image is hidden if there is not enough space below the math in the
+      current window, or if it would cover the insert mode completion menu.
+      Other floating windows may be covered by the image.
+
+The following highlight groups are used:
+
+  GROUP                DEFAULT      DESCRIPTION
+  ----------------------------------------------------------------------------
+  VimtexPreviewBorder  NonText      Lines above and below the image
+  VimtexPreviewError   WarningMsg   Message shown when compilation fails
+
+Related options:
+- |g:vimtex_preview_enabled|
+- |g:vimtex_preview_cell_height|
+- |g:vimtex_preview_color|
+- |g:vimtex_preview_delay|
 
 ==============================================================================
 LATEX DOCUMENTATION                                           *vimtex-latexdoc*

@@ -158,6 +158,11 @@ local function make(method, state)
     instance.cmd_start = command
     instance.job = require("vimtex.jobs").start(command, { detached = true })
   end
+  if method == "lektra" then
+    local lektra = require "vimtex.view.lektra"
+    self._check, self._start = lektra.check, lektra.start
+    self.xwin_id = 0
+  end
   for name, callback in pairs(self) do
     if type(callback) == "function" then
       self[name] = function(...)
@@ -171,10 +176,32 @@ local function make(method, state)
   return self
 end
 
+local registered = false
+
+local function register_server()
+  if registered or vim.v.servername == "" then
+    return
+  end
+  -- One file per editor lets concurrent sessions register and exit independently.
+  local path = vim.fn.fnamemodify(
+    require("vimtex.cache").path("nvim_server_" .. vim.fn.getpid() .. ".log"),
+    ":p"
+  )
+  vim.fn.writefile({ vim.v.servername }, path)
+  registered = true
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    once = true,
+    callback = function()
+      vim.fn.delete(path)
+    end,
+  })
+end
+
 function M.init_state(state)
   if vim.g.vimtex_view_enabled == 0 or state.viewer then
     return
   end
+  register_server()
   state.viewer = make(vim.g.vimtex_view_method, state)
 end
 
@@ -202,18 +229,45 @@ function M.compiler_stopped()
 end
 
 function M.inverse_search(line, filename, column)
-  if not vim.b.vimtex then
-    return -1
-  end
   local file = vim.fn.resolve(vim.fn.fnamemodify(filename, ":p"))
-  local sources = vim.fn.eval "b:vimtex.get_sources({'refresh': v:true})"
-  sources = vim.tbl_map(function(source)
-    return vim.fn.resolve(
-      paths.is_abs(source) and source or paths.join(vim.b.vimtex.root, source)
+  local function includes(root, sources)
+    for _, source in ipairs(sources) do
+      if
+        vim.fn.resolve(
+          paths.is_abs(source) and source or paths.join(root, source)
+        ) == file
+      then
+        return true
+      end
+    end
+    return false
+  end
+
+  local current = vim.b.vimtex
+  if
+    not current
+    or not includes(
+      current.root,
+      vim.fn.eval "b:vimtex.get_sources({'refresh': v:true})"
     )
-  end, sources)
-  if not vim.tbl_contains(sources, file) then
-    return -2
+  then
+    local states = require("vimtex.state").get_all()
+    if not next(states) then
+      return -1
+    end
+    local found = false
+    for id, project in pairs(states) do
+      if
+        id ~= vim.b.vimtex_id
+        and includes(project.root, project.get_sources { refresh = true })
+      then
+        found = true
+        break
+      end
+    end
+    if not found then
+      return -2
+    end
   end
   if vim.fn.mode() == "i" then
     vim.cmd "stopinsert"
@@ -260,20 +314,37 @@ function M.inverse_search_cmd(line, filename, column)
     local servers = vim.fn.filereadable(server_file) == 1
         and util.readfile(server_file)
       or {}
-    for _, server in ipairs(servers) do
+    local cache_root = vim.fn.fnamemodify(server_file, ":h")
+    for name, kind in vim.fs.dir(cache_root) do
+      if kind == "file" and name:match "^nvim_server_%d+%.log$" then
+        local server = util.readfile(paths.join(cache_root, name))[1]
+        if server then
+          servers[#servers + 1] = server
+        end
+      end
+    end
+    servers = vim.tbl_filter(function(server)
+      return server ~= "" and server ~= vim.v.servername
+    end, servers)
+    for _, server in ipairs(util.uniq_unsorted(servers)) do
       local ok, socket = pcall(vim.fn.sockconnect, "pipe", server, { rpc = 1 })
-      if ok then
-        vim.rpcnotify(
+      if ok and socket > 0 then
+        -- Wait for the remote editor to queue the jump before closing the channel.
+        pcall(
+          vim.rpcrequest,
           socket,
           "nvim_exec_lua",
-          "return require('vimtex.view').inverse_search(...)",
+          [[
+            local args = {...}
+            vim.schedule(function() require("vimtex.view").inverse_search(unpack(args)) end)
+          ]],
           {
             line,
             filename,
             column,
           }
         )
-        vim.fn.chanclose(socket)
+        pcall(vim.fn.chanclose, socket)
       end
     end
   end

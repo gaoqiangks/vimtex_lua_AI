@@ -19,6 +19,10 @@ call assert_equal('vimtex#complete#omnifunc', &l:omnifunc)
 let s:candidates = v:lua.require('vimtex.test').completion('\ref{', '')
 call assert_equal(24, len(s:candidates))
 
+for s:command in ['\zcref{', '\zcpageref{', '\zcrefrange{']
+  call assert_equal(24, len(v:lua.require('vimtex.test').completion(s:command, '')))
+endfor
+
 let s:candidates = v:lua.require('vimtex.test').completion('\eqref{', '')
 call assert_equal(16, len(s:candidates))
 

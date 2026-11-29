@@ -596,7 +596,7 @@ local completers = {
   },
   ref = {
     patterns = {
-      [=[\v\\v?%(auto|eq|[cC]?%(page)?|labelc)?ref.{-}\{[^}]*$]=],
+      [=[\v\\v?%(auto|eq|[cC]?%(page)?|labelc|zc%(page)?)?ref.{-}\{[^}]*$]=],
       [=[\\hyperref\s*\[[^]]*$]=],
       [=[\\subref\*\?{[^}]*$]=],
       [=[\\nameref{[^}]*$]=],
