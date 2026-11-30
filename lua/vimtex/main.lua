@@ -425,6 +425,9 @@ local function init_buffer()
       pcall(vim.api.nvim_del_augroup_by_id, group)
     end,
   })
+  if vim.bo.filetype == "tex" then
+    require("vimtex.auto_par").init_buffer(buffer, group)
+  end
   init_lazy_modules(disabled)
   local initialized = {}
   for _, name in ipairs(modules) do

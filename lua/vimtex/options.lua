@@ -118,6 +118,7 @@ local defaults = {
   vimtex_format_border_begin = "\\v^\\s*%(\\\\item|\\\\begin|\\\\end|%(\\\\\\[|\\$\\$)\\s*$)",
   vimtex_format_border_end = "\\v\\\\%(\\\\\\*?|clear%(double)?page|linebreak|new%(line|page)|pagebreak|%(begin|end)\\{[^}]*\\})\\s*$|^\\s*%(\\\\\\]|\\$\\$)\\s*$",
   vimtex_format_enabled = 0,
+  vimtex_auto_par_enabled = 0,
   vimtex_grammar_textidote = {
     args = "",
     jar = "",

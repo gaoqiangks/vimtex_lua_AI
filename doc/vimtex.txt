@@ -2196,6 +2196,14 @@ OPTIONS                                                        *vimtex-options*
 
   Default value: 0
 
+*g:vimtex_auto_par_enabled*
+  Set to 1 to put a newly typed \par on its own line in TeX buffers.
+  Typing a space after \par starts the next line at the same indentation.
+  Finishing the command with <Esc> or <CR> also separates it from preceding
+  text. Use |:VimtexAutoParToggle| to toggle the setting for this session.
+
+  Default value: 0
+
 *g:vimtex_format_enabled*
   If enabled, VimTeX uses a custom |formatexpr| that should handle inline
   comments and environments. That is, if it is enabled, comments at end of
@@ -3917,6 +3925,10 @@ COMMANDS                                                      *vimtex-commands*
 :VimtexInfo!              Show information that is stored by VimTeX about all
                           open LaTeX projects (available mostly for debug
                           purposes).
+
+                                             *:VimtexAutoParToggle*
+:VimtexAutoParToggle      Toggle |g:vimtex_auto_par_enabled| for all TeX
+                          buffers. Available in TeX buffers.
 
                                              *:VimtexNotifyToggle*
 :VimtexNotifyToggle       Toggle compiler and clean notifications for the
