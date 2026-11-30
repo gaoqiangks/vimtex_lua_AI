@@ -1,4 +1,5 @@
 local syntax = require "vimtex.syntax"
+local item = require "vimtex.indent.item"
 
 local M = {}
 local configs = {}
@@ -221,10 +222,6 @@ local function indent_items(config, line, previous, previous_number)
   if config.lists_empty then
     return 0
   end
-  local width = vim.g.vimtex_indent_item_continuation
-  if width < 0 then
-    width = config.sw
-  end
   if
     matches(previous, config.item)
     and (
@@ -232,20 +229,30 @@ local function indent_items(config, line, previous, previous_number)
       or (matches(line, config.item) and matches(previous, config.beglist))
     )
   then
-    return width
+    return item.width(previous)
   end
   if
-    matches(line, config.endlist) and not matches(previous, config.begitem)
+    (matches(line, config.endlist) and not matches(previous, config.begitem))
+    or (matches(line, config.item) and not matches(previous, config.item))
   then
-    return -width
-  end
-  if matches(line, config.item) and not matches(previous, config.item) then
+    -- Remove the hanging indent of the item being left. A nested list may
+    -- have ended since then; its label can have a different display width.
+    local depth = 0
     while previous_number >= 1 do
-      if matches(previous, config.begitem) then
-        return matches(previous, config.item) and -width or 0
+      if matches(previous, config.endlist) then
+        depth = depth + 1
+      end
+      if matches(previous, config.beglist) then
+        if depth == 0 then
+          return 0
+        end
+        depth = depth - 1
+      end
+      if depth == 0 and matches(previous, config.item) then
+        return -item.width(previous)
       end
       previous_number = vim.fn.prevnonblank(previous_number - 1)
-      previous = get_line(previous_number)
+      previous = clean_line(get_line(previous_number))
     end
   end
   return 0

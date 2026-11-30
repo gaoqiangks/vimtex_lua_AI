@@ -2199,6 +2199,7 @@ OPTIONS                                                        *vimtex-options*
 *g:vimtex_auto_par_enabled*
   Set to 1 to put a newly typed \par on its own line in TeX buffers.
   Typing a space after \par starts the next line at the same indentation.
+  On a list item, the new lines use |g:vimtex_indent_item_continuation|.
   Finishing the command with <Esc> or <CR> also separates it from preceding
   text. Use |:VimtexAutoParToggle| to toggle the setting for this session.
 
@@ -2415,7 +2416,8 @@ OPTIONS                                                        *vimtex-options*
 
 *g:vimtex_indent_item_continuation*
   Extra indentation, in columns, for continuation lines relative to the
-  start of \item. Set to 6 to align with the text after a plain "\item ",
+  start of \item. Set to "text" to align with the first word, including
+  after an optional label. Set to 6 for a fixed six-column indent,
   or 0 to align with the backslash. A negative value uses 'shiftwidth'.
 
   Default value: -1

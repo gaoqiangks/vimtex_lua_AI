@@ -27,7 +27,16 @@ local function split(buf, row, col, line)
   end
   local pos = vim.api.nvim_win_get_cursor(0)
   local cursor = vim.api.nvim_buf_set_extmark(buf, ns, pos[1] - 1, pos[2], {})
-  local indent = prefix:match "^[ \t]*"
+  local leading = prefix:match "^[ \t]*"
+  local indent = leading
+  if
+    vim.g.vimtex_indent_enabled ~= 0
+    and #vim.g.vimtex_indent_lists > 0
+    and vim.fn.match(prefix, [[\C^\s*\\item\>]]) >= 0
+  then
+    indent = leading
+      .. string.rep(" ", require("vimtex.indent.item").width(line))
+  end
   local function newline(first, last)
     vim.cmd "undojoin"
     vim.api.nvim_buf_set_text(buf, row, first, row, last, { "", indent })
@@ -37,7 +46,7 @@ local function split(buf, row, col, line)
   if after < #line then
     newline(after, after + #line:sub(after + 1):match "^[ \t]*")
   end
-  if prefix ~= indent then
+  if prefix ~= leading then
     newline(col - #prefix:match "[ \t]*$", col)
   end
   pos = vim.api.nvim_buf_get_extmark_by_id(buf, ns, cursor, {})

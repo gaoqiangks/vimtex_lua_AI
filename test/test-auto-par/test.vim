@@ -16,6 +16,15 @@ local redraw = vim.api.nvim_replace_termcodes("<Cmd>doautocmd TextChangedI<CR>",
 test.keys([[iabcd \par ]] .. redraw .. "efgh", "", { "abcd", [[\par]], "efgh" })
 test.keys([[iabcd \par]] .. redraw .. "agraph", "", [[abcd \paragraph]])
 test.keys([[i  甲 \par 乙 \par 丙]], "", { "  甲", [[  \par]], "  乙", [[  \par]], "  丙" })
+vim.g.vimtex_indent_item_continuation = "text"
+local item = [[    \item[甲]  ]]
+local body = string.rep(" ", vim.fn.strdisplaywidth(item))
+test.keys([[A \par second \par third]], item .. "first", {
+  item .. "first", body .. [[\par]], body .. "second", body .. [[\par]], body .. "third",
+})
+test.keys([[A \par ]] .. redraw .. "second", [[    \item first]], {
+  [[    \item first]], [[          \par]], "          second",
+})
 test.keys([[ia \par]], "", { "a", [[\par]] })
 test.keys([[ia \par]] .. "\r" .. "b", "", { "a", [[\par]], "b" })
 test.keys([[i\par xyz]], "", { [[\par]], "xyz" })
