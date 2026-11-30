@@ -1,9 +1,14 @@
 MYVIM ?= nvim --clean --headless
 
-.PHONY: test benchmark
+.PHONY: test benchmark benchmark-workloads
 
 test:
 	@INMAKE=1 $(MYVIM) -u test.lua
 
 benchmark:
 	@$(MYVIM) -l benchmark.lua
+
+benchmark-workloads:
+	@for workload in toc indent fold bib editing quickfix; do \
+		$(MYVIM) -l workloads.lua $$workload || exit 1; \
+	done

@@ -15,6 +15,11 @@ and optimizing frequently used parsing and editing paths.
 
 ## Performance
 
+The [2026-11-30 performance audit](test/test-performance/audit-2026-11-30.md)
+measures editing latency, startup, and completion on Linux and Windows-mounted
+projects. It also tests potential improvements to indentation, folding, and TOC
+construction.
+
 For a reproducible comparison of this implementation before and after the
 2026-10-19 performance audit, including cache-invalidation regression tests,
 see [the audit and benchmark instructions](test/test-performance/README.md).

@@ -8,8 +8,11 @@ vim.g.vimtex_view_automatic = 0
 vim.g.vimtex_root_auto_add_enabled = 0
 vim.cmd "filetype plugin indent on"
 vim.cmd "syntax enable"
-local directory = vim.fn.tempname()
-vim.fn.mkdir(directory, "p")
+local parent = vim.env.VIMTEX_BENCH_TMPDIR
+  or vim.fn.fnamemodify(vim.fn.tempname(), ":h")
+local template =
+  vim.fs.joinpath(vim.fn.fnamemodify(parent, ":p"), "vimtex-bench-XXXXXX")
+local directory = assert(vim.uv.fs_mkdtemp(template))
 vim.g.vimtex_cache_root = directory .. "/cache"
 local main = {
   "\\documentclass{article}",
@@ -58,7 +61,7 @@ local function bench(name, count, callback)
   results[name] = samples[3]
 end
 local start = vim.uv.hrtime()
-vim.cmd("silent edit " .. directory .. "/main.tex")
+vim.cmd("silent edit " .. vim.fn.fnameescape(directory .. "/main.tex"))
 results.first_open_ms = (vim.uv.hrtime() - start) / 1e6
 local parser = require "vimtex.parser"
 local complete = require "vimtex.complete"
@@ -85,7 +88,7 @@ end)
 bench("source_lookup_ms", 100, function()
   assert(project.has_source(directory .. "/chapter1.tex"))
 end)
-vim.cmd("silent edit " .. directory .. "/chapter1.tex")
+vim.cmd("silent edit " .. vim.fn.fnameescape(directory .. "/chapter1.tex"))
 vim.api.nvim_win_set_cursor(0, { 100, 10 })
 bench("syntax_mathzone_ms", 500, function()
   require("vimtex.syntax").in_mathzone()
@@ -107,5 +110,5 @@ if vim.env.VIMTEX_BENCH_OUT then
   vim.fn.writefile({ vim.json.encode(results) }, vim.env.VIMTEX_BENCH_OUT)
 end
 vim.cmd "silent %bwipeout!"
-vim.fn.delete(directory, "rf")
+assert(vim.fn.delete(directory, "rf") == 0)
 vim.cmd "qall!"

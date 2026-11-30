@@ -1,5 +1,8 @@
 # Performance audit, 2026-10-19
 
+For current workload timings, filesystem comparisons and follow-up experiments,
+see the [2026-11-30 performance audit](audit-2026-11-30.md).
+
 This audit compares the Lua implementation at `9eb8f73` with the working-tree
 optimizations. It does not compare this project with upstream VimTeX.
 
