@@ -105,6 +105,38 @@ local values = {
   },
 }
 
+-- Keep the compiled patterns local to one parse or one buffer's fold state.
+function M.cached_match()
+  local sensitive, insensitive = {}, {}
+  return function(text, pattern)
+    local ignore = vim.o.ignorecase
+    local cache = ignore and insensitive or sensitive
+    local re = cache[pattern]
+    if re == nil then
+      -- match() honors ignorecase even with smartcase enabled. Prepending
+      -- \c would override an explicit \C or displace an engine selector.
+      local explicit = pattern:find([[\C]], 1, true)
+        or pattern:find([[\%#=]], 1, true)
+      local ok
+      -- match() clears cpoptions. vim.regex() would interpret bracket
+      -- escapes differently with cpo-l, and ~ can depend on a later :s.
+      if
+        not (ignore and explicit)
+        and not vim.o.cpoptions:find("l", 1, true)
+        and not pattern:find("~", 1, true)
+      then
+        ok, re = pcall(vim.regex, (ignore and [[\c]] or "") .. pattern)
+      end
+      re = ok and re or false
+      cache[pattern] = re
+    end
+    if re then
+      return re:match_str(text) ~= nil
+    end
+    return vim.fn.match(text, pattern) >= 0
+  end
+end
+
 function M.init()
   local indicators = vim.g.vimtex_include_indicators or { "input", "include" }
   values["vimtex#re#tex_input_latex"] = [[\v\\%(]]

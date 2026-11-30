@@ -630,6 +630,7 @@ local function build_state()
     ordered = {},
     fold_re = [[\v\\%(begin|end)>|^\s*\%|^\s*\]\s*%(\{|$)|^\s*}]],
     fold_re_next = "",
+    matches = require("vimtex.re").cached_match(),
   }
   for name, defaults in pairs(vim.g.vimtex_fold_types_defaults or {}) do
     local cfg = config(name)
@@ -668,8 +669,11 @@ function M.level(lnum)
     return 0
   end
   if
-    not matches(line, state.fold_re)
-    and (state.fold_re_next == "" or not matches(nextline, state.fold_re_next))
+    not state.matches(line, state.fold_re)
+    and (
+      state.fold_re_next == ""
+      or not state.matches(nextline, state.fold_re_next)
+    )
   then
     return "="
   end

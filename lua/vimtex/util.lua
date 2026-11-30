@@ -260,6 +260,54 @@ function M.readfile(path)
   return lines, true
 end
 
+local function has_extension(path, extensions, ignore_case)
+  local extension = path:match "%.([^./]+)$" or ""
+  return extensions[ignore_case and extension:lower() or extension]
+end
+
+-- On 9p (notably WSL Windows drives), serial directory reads can take
+-- hundreds of milliseconds. rg walks sibling directories concurrently.
+local linux = vim.fn.has "linux" == 1
+local function scan_9p(directory, extensions, ignore_case)
+  if not linux then
+    return
+  end
+  local fs = vim.uv.fs_statfs(directory)
+  if not fs or fs.type ~= 0x01021997 then
+    return
+  end
+  local rg = vim.fn.exepath "rg"
+  if rg == "" then
+    return
+  end
+  local ok, job = pcall(vim.system, {
+    rg,
+    "--files",
+    "--null",
+    "--no-config",
+    "--no-ignore",
+    "--follow",
+    "--threads",
+    "8",
+  }, { cwd = directory })
+  if not ok then
+    return
+  end
+  local output = job:wait()
+  if output.code ~= 0 and output.code ~= 1 then
+    return
+  end
+  local files = {}
+  local prefix = directory:sub(-1) == "/" and directory or directory .. "/"
+  for name in output.stdout:gmatch "[^%z]+" do
+    if has_extension(name, extensions, ignore_case) then
+      files[#files + 1] = prefix .. name
+    end
+  end
+  table.sort(files)
+  return files
+end
+
 ---Find files with the given extensions in one traversal, including symlinked
 ---directories but excluding hidden entries, just like **/* in globpath().
 ---Keep Vim's implementation when user glob filters need to be honored.
@@ -271,9 +319,8 @@ function M.find_files(root, extensions, ignore_case)
     or root:find "[%*%?%[%]{},]"
   then
     for _, file in ipairs(vim.fn.globpath(root, "**/*.*", false, true)) do
-      local extension = file:match "%.([^./]+)$" or ""
       if
-        extensions[(ignore_case or vim.o.fileignorecase) and extension:lower() or extension]
+        has_extension(file, extensions, ignore_case or vim.o.fileignorecase)
         and vim.fn.isdirectory(file) == 0
       then
         result[#result + 1] = file
@@ -281,6 +328,15 @@ function M.find_files(root, extensions, ignore_case)
     end
     return result
   end
+  local directory = root:gsub("/+$", "")
+  if directory == "" then
+    directory = root == "" and "." or "/"
+  end
+  local files = scan_9p(directory, extensions, ignore_case)
+  if files then
+    return files
+  end
+
   local active = {}
   local function scan(directory, real)
     real = real or vim.uv.fs_realpath(directory)
@@ -307,8 +363,7 @@ function M.find_files(root, extensions, ignore_case)
           if kind == "directory" then
             scan(file, not linked and (real .. "/" .. name) or nil)
           elseif kind == "file" then
-            local extension = name:match "%.([^.]*)$" or ""
-            if extensions[ignore_case and extension:lower() or extension] then
+            if has_extension(name, extensions, ignore_case) then
               result[#result + 1] = file
             end
           end
@@ -317,8 +372,7 @@ function M.find_files(root, extensions, ignore_case)
     end
     active[real] = nil
   end
-  local directory = root == "" and "." or root:gsub("/+$", "")
-  scan(directory == "" and "/" or directory)
+  scan(directory)
   table.sort(result)
   return result
 end

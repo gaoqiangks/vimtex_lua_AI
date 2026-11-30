@@ -861,12 +861,13 @@ function M.parse(file)
   local entries = {}
   local content = tex.parse(file)
   local matchers = M.get_matchers()
+  local line_matches = require("vimtex.re").cached_match()
   local max_level = 0
   for _, item in ipairs(content) do
     local line = item[3]
     if
       (matchers.full_prefilter or line:find("\\", 1, true))
-      and matches(line, matchers.d.section.re)
+      and line_matches(line, matchers.d.section.re)
     then
       max_level =
         math.max(max_level, M.level(matchers.d.section:level_name(line)))
@@ -900,7 +901,7 @@ function M.parse(file)
       }
       if
         level.preamble == 1
-        and matches(line_text, [=[\v^\s*\\begin\{document\}]=])
+        and line_matches(line_text, [=[\v^\s*\\begin\{document\}]=])
       then
         level.preamble = 0
         matcher_list = matchers.content
@@ -909,10 +910,10 @@ function M.parse(file)
           matchers.full_prefilter
           or line_text:find("\\", 1, true)
           or line_text:find("%", 1, true)
-        ) and matches(line_text, matchers.prefilter)
+        ) and line_matches(line_text, matchers.prefilter)
       then
         for _, matcher in ipairs(matcher_list) do
-          if matches(line_text, matcher.re) then
+          if line_matches(line_text, matcher.re) then
             local entry = call_matcher(matcher, "get_entry", context)
             if type(entry) == "table" and vim.islist(entry) then
               vim.list_extend(entries, entry)

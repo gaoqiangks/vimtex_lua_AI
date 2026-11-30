@@ -17,8 +17,9 @@ and optimizing frequently used parsing and editing paths.
 
 The [2026-11-30 performance audit](test/test-performance/audit-2026-11-30.md)
 measures editing latency, startup, and completion on Linux and Windows-mounted
-projects. It also tests potential improvements to indentation, folding, and TOC
-construction.
+projects. The [follow-up measurements](test/test-performance/audit-2026-11-30.md#implemented-follow-up)
+cover the shipped improvements to indentation, folding, TOC construction and
+file completion on WSL Windows mounts.
 
 For a reproducible comparison of this implementation before and after the
 2026-10-19 performance audit, including cache-invalidation regression tests,

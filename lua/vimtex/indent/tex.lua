@@ -129,7 +129,7 @@ local function count_close(line, opening, closing)
   return math.max(total, 0)
 end
 
-local function parse_amp_context(config, context, line_number)
+local function parse_amp_context(config, context, line_number, only_amp)
   local depth = 1
   line_number = vim.fn.prevnonblank(line_number - 1)
   while line_number >= 1 do
@@ -150,6 +150,10 @@ local function parse_amp_context(config, context, line_number)
         context.amp_ind = vim.fn.strdisplaywidth(
           vim.fn.strpart(line, 0, vim.fn.match(line, config.amp))
         )
+      end
+      -- Continuation rows only use the column of the nearest ampersand.
+      if only_amp then
+        return
       end
       if not matches(line, config.align) then
         context.init_lnum, context.init_line = line_number, line
@@ -173,14 +177,15 @@ local function indent_amps(config, line_number, line, previous_number, previous)
   if not config.ampersands then
     return context.prev_ind, context
   end
+  local aligned = matches(line, config.align)
   if
-    matches(line, config.align)
+    aligned
     or matches(line, config.amp)
     or matches(line, [[^\v\s*\\%(end|])]])
   then
-    parse_amp_context(config, context, line_number)
+    parse_amp_context(config, context, line_number, aligned)
   end
-  if matches(line, config.align) then
+  if aligned then
     context.finished = true
     local difference = vim.fn.strdisplaywidth(
       vim.fn.strpart(line, 0, vim.fn.match(line, config.amp))
@@ -389,9 +394,17 @@ function M.setup()
     table.concat(delim_options.open, [[\|]]),
     table.concat(delim_options.close, [[\|]])
   if delim_options.include_modified_math == 1 then
+    local builtin = vim.o.regexpengine == 0
+      and opening == "{"
+      and closing == "}"
+      and not next(vim.g.vimtex_delim_list or {})
     local regex = require("vimtex.delim").re.delim_math_mod
     opening = opening .. (opening == "" and "" or [[\|]]) .. regex.open
     closing = closing .. (closing == "" and "" or [[\|]]) .. regex.close
+    -- The NFA is expensive on the generated modifier alternatives.
+    if builtin then
+      opening, closing = [[\%#=1]] .. opening, [[\%#=1]] .. closing
+    end
   end
   local buffer = vim.api.nvim_get_current_buf()
   configs[buffer] = {

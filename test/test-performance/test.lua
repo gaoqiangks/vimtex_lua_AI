@@ -163,6 +163,72 @@ test(
   end
 )
 
+test(
+  "9p completion sees filesystem changes and honors traversal rules",
+  function()
+    if vim.fn.has "linux" == 0 or vim.fn.executable "rg" == 0 then
+      return
+    end
+    local images = directory .. "/mounted images"
+    vim.fn.mkdir(images .. "/parts", "p")
+    vim.fn.mkdir(images .. "/.private", "p")
+    write("mounted images/.ignore", { "*.PNG" })
+    write("mounted images/parts/first image.PNG", {})
+    write("mounted images/parts/a\nb.png", {})
+    write("mounted images/.private/hidden.png", {})
+    assert(vim.uv.fs_symlink("parts", images .. "/alias"))
+    local extensions = { png = true }
+    -- Exercise the 9p selection on CI's local filesystem as well.
+    local statfs = vim.uv.fs_statfs
+    local ok, err = pcall(function()
+      vim.uv.fs_statfs = function()
+        return { type = 0x01021997 }
+      end
+      local function files()
+        return util.find_files(images, extensions, true)
+      end
+      local expected = {
+        images .. "/alias/a\nb.png",
+        images .. "/alias/first image.PNG",
+        images .. "/parts/a\nb.png",
+        images .. "/parts/first image.PNG",
+      }
+      assert(vim.deep_equal(files(), expected))
+      assert(vim.uv.fs_rename(expected[4], images .. "/parts/replacement.png"))
+      write("mounted images/added.png", {})
+      local changed = files()
+      assert(#changed == 5 and changed[1] == images .. "/added.png")
+      assert(not vim.tbl_contains(changed, expected[2]))
+      assert(vim.tbl_contains(changed, images .. "/alias/replacement.png"))
+      assert(vim.uv.fs_symlink(images, images .. "/parts/cycle"))
+      assert(vim.deep_equal(files(), changed))
+    end)
+    vim.uv.fs_statfs = statfs
+    assert(ok, err)
+  end
+)
+
+test("cached regex predicates preserve match() semantics", function()
+  local ignorecase, cpoptions = vim.o.ignorecase, vim.o.cpoptions
+  local ok, err = pcall(function()
+    vim.opt.cpoptions:remove "l"
+    local matches = require("vimtex.re").cached_match()
+    for _, ignore in ipairs { false, true, false } do
+      vim.o.ignorecase = ignore
+      for _, pattern in ipairs { "sec", [[\Csec]], [[\cSEC]], [[\%#=1sec]] } do
+        for _, text in ipairs { "SEC", "sec", "other" } do
+          assert(matches(text, pattern) == (vim.fn.match(text, pattern) >= 0))
+        end
+      end
+    end
+    vim.opt.cpoptions:append "l"
+    assert(matches("\t", [=[[\t]]=]))
+    assert(not matches("t", [=[[\t]]=]))
+  end)
+  vim.o.ignorecase, vim.o.cpoptions = ignorecase, cpoptions
+  assert(ok, err)
+end)
+
 test("syntax group lookup preserves ignorecase and regex semantics", function()
   vim.cmd "enew"
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "comment" })
