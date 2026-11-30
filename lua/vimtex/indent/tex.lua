@@ -221,6 +221,10 @@ local function indent_items(config, line, previous, previous_number)
   if config.lists_empty then
     return 0
   end
+  local width = vim.g.vimtex_indent_item_continuation
+  if width < 0 then
+    width = config.sw
+  end
   if
     matches(previous, config.item)
     and (
@@ -228,17 +232,17 @@ local function indent_items(config, line, previous, previous_number)
       or (matches(line, config.item) and matches(previous, config.beglist))
     )
   then
-    return config.sw
+    return width
   end
   if
     matches(line, config.endlist) and not matches(previous, config.begitem)
   then
-    return -config.sw
+    return -width
   end
   if matches(line, config.item) and not matches(previous, config.item) then
     while previous_number >= 1 do
       if matches(previous, config.begitem) then
-        return -config.sw * (matches(previous, config.item) and 1 or 0)
+        return matches(previous, config.item) and -width or 0
       end
       previous_number = vim.fn.prevnonblank(previous_number - 1)
       previous = get_line(previous_number)

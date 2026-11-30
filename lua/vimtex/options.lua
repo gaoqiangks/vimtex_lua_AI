@@ -475,6 +475,7 @@ local defaults = {
   },
   vimtex_indent_enabled = 1,
   vimtex_indent_ignored_envs = { "document" },
+  vimtex_indent_item_continuation = -1,
   vimtex_indent_lists = {
     "itemize",
     "description",

@@ -2413,6 +2413,13 @@ OPTIONS                                                        *vimtex-options*
 
   Default value: ['document']
 
+*g:vimtex_indent_item_continuation*
+  Extra indentation, in columns, for continuation lines relative to the
+  start of \item. Set to 6 to align with the text after a plain "\item ",
+  or 0 to align with the backslash. A negative value uses 'shiftwidth'.
+
+  Default value: -1
+
 *g:vimtex_indent_lists*
   List of environments that act like lists with `\item` entries.
 
@@ -5362,6 +5369,7 @@ Associated settings:
 * |g:vimtex_indent_bib_enabled|
 * |g:vimtex_indent_delims|
 * |g:vimtex_indent_ignored_envs|
+* |g:vimtex_indent_item_continuation|
 * |g:vimtex_indent_lists|
 * |g:vimtex_indent_on_ampersands|
 * |g:vimtex_indent_tikz_commands|

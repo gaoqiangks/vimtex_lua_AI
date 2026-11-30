@@ -6,9 +6,12 @@ export INMAKE
 TESTS := $(wildcard test_*_reference.tex)
 TESTS := $(TESTS:_reference.tex=)
 
-.PHONY: test $(TESTS)
+.PHONY: test $(TESTS) test_items_interactive
 
-test: $(TESTS)
+test: $(TESTS) test_items_interactive
+
+test_items_interactive:
+	@$(MYVIM) -u test_items_interactive.vim
 
 $(TESTS):
 	@rm -f $@_output.tex
