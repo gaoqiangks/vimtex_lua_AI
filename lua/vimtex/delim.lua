@@ -579,8 +579,8 @@ function M.get_matching(delimiter)
   local saved = pos.get_cursor()
   pos.set_cursor(delimiter)
   local match, line, column
-  if delimiter._parser == "environment" then
-    match, line, column = matching_simple(delimiter, true)
+  if delimiter._parser == "environment" or delimiter._parser == "math" then
+    match, line, column = matching_simple(delimiter, true, comment_skip())
   elseif delimiter._parser == "unmatched" then
     local misses = {}
     vim.g._vimtex_delim_misses = misses
@@ -610,8 +610,6 @@ function M.get_matching(delimiter)
       vim.g._vimtex_delim_misses = misses
     end
     vim.g._vimtex_delim_misses = nil
-  elseif delimiter._parser == "math" then
-    match, line, column = matching_simple(delimiter, true, comment_skip())
   else
     match, line, column = matching_simple(delimiter, false)
   end
@@ -627,7 +625,7 @@ function M.get_matching(delimiter)
     result.corr_delim, result.corr_mod, result.delim, result.mod =
       delimiter.delim, delimiter.mod, delimiter.corr_delim, delimiter.corr_mod
   elseif result.name then
-    if result.is_open then
+    if result.is_open and line > 0 then
       result.env_cmd = require("vimtex.cmd").get_at(line, column)
     else
       result.env_cmd = nil

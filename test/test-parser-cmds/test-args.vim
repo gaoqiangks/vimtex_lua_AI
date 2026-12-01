@@ -29,4 +29,15 @@ let s:cmd = v:lua.require('vimtex.cmd').get_at(23, 1)
 call assert_equal('\varepsilon', s:cmd.text)
 call assert_equal(0, len(s:cmd.args_parens))
 
+%delete _
+call setline(1, '\test{valid}[unfinished')
+let s:cmd = v:lua.require('vimtex.cmd').get_at(1, 1)
+call assert_equal('\test{valid}', s:cmd.text)
+call assert_equal([], s:cmd.opts)
+
+call setline(1, '\test{unfinished')
+let s:cmd = v:lua.require('vimtex.cmd').get_at(1, 1)
+call assert_equal('\test', s:cmd.text)
+call assert_equal([], s:cmd.args)
+
 call v:lua.require('vimtex.test').finished()

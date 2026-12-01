@@ -49,6 +49,30 @@ local ok, message = xpcall(function()
   vim.cmd "syntime off"
   vim.fn.assert_notmatch("texDelimRegression", report)
 
+  -- CursorMoved over the closing proof used to get stuck parsing the
+  -- commented-out begin as the corresponding opening command.
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+    [[\begin{proof}]],
+    [[% \begin{enumerate}[unused]],
+    [[\begin{enumerate}]],
+    [[\end{enumerate}]],
+    [[\end{proof}]],
+  })
+  vim.api.nvim_win_set_cursor(0, { 5, 0 })
+  local matchparen = require "vimtex.matchparen"
+  matchparen.enable()
+  vim.cmd "doautocmd CursorMoved"
+  local matches = vim.fn.getmatches()
+  local positions = {}
+  for _, item in ipairs(matches) do
+    if item.group == "MatchParen" then
+      table.insert(positions, item.pos1)
+    end
+  end
+  vim.fn.assert_equal({ { 1, 1, 13 }, { 5, 1, 11 } }, positions)
+  vim.fn.assert_equal({ 5, 0 }, vim.api.nvim_win_get_cursor(0))
+  matchparen.disable()
+
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "(a % )" })
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   local matching = delim.get_matching(delim.get_current("delim_math", "both"))

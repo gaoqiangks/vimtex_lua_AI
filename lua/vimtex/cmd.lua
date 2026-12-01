@@ -46,15 +46,20 @@ end
 local function delimiter_part(opening_character, start)
   local saved = pos.get_cursor()
   pos.set_cursor(start)
-  local pair = require("vimtex.delim").get_next_matching("delim_tex", "open")
+  local delim = require "vimtex.delim"
+  local opening = delim.get_next("delim_tex", "open")
   pos.set_cursor(saved)
-  local opening, closing = pair[1], pair[2]
   if
     vim.tbl_isempty(opening)
     or opening.match ~= opening_character
     or not separator_valid(text_between(start, opening))
-    or vim.tbl_isempty(closing)
   then
+    return {}
+  end
+  local closing = delim.get_matching(opening)
+  -- An unmatched argument has position (0, 0). Consuming it would restart
+  -- the parser at the same opening delimiter on the next iteration.
+  if not closing.lnum or closing.lnum == 0 then
     return {}
   end
   return {
