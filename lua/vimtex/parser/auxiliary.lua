@@ -1,6 +1,7 @@
 local M = {}
 
 local cache = require "vimtex.cache"
+local label_types = require "vimtex.parser.label_types"
 local paths = require "vimtex.paths"
 local tex = require "vimtex.parser.tex"
 local util = require "vimtex.util"
@@ -15,15 +16,22 @@ local function input_line_parser(line, source)
   return file
 end
 
+local function file_stamp(file)
+  local stat = vim.uv.fs_stat(file)
+  return stat
+      and table.concat({ stat.size, stat.mtime.sec, stat.mtime.nsec }, ":")
+    or "missing"
+end
+
 local function parse_recursive(file, parsed)
   if parsed[file] then
     return {}
   end
+  parsed[file] = file_stamp(file)
   local content, readable = util.readfile(file)
   if not readable then
     return {}
   end
-  parsed[file] = true
   local lines = {}
   for _, line in ipairs(content) do
     lines[#lines + 1] = line
@@ -53,9 +61,17 @@ local function parse_number(tree)
   return #matches > 3 and matches[3] or "-"
 end
 
-local function parse_labels(file, prefix)
-  local labels = {}
-  for _, original in ipairs(M.parse(file)) do
+local function parse_labels(file)
+  local labels, stamps = {}, {}
+  local lines = parse_recursive(file, stamps)
+  local cref = {}
+  for _, line in ipairs(lines) do
+    local word, kind = line:match "^\\newlabel{([^}]+)@cref}{{%[([^%]]+)%]"
+    if word then
+      cref[word] = kind
+    end
+  end
+  for _, original in ipairs(lines) do
     if
       original:find("\\newlabel{", 1, true)
       and not original:find("@cref", 1, true)
@@ -69,28 +85,34 @@ local function parse_labels(file, prefix)
         if name ~= "" then
           local context = tree[3]
           if type(context) == "table" and #context > 1 then
-            local menu = ""
-            local ok, label_type = pcall(function()
-              return context[4][1]:gsub("%..*$", " "):gsub("AMS", "Equation")
-            end)
-            if ok and label_type ~= "" then
-              menu = label_type:sub(1, 1):upper() .. label_type:sub(2)
-            end
-            local number = parse_number(context[1])
-            if menu:find("Equation", 1, true) then
-              number = "(" .. number .. ")"
-            end
-            menu = menu .. number
-            if type(context[2]) == "table" and context[2][1] then
-              menu = menu .. " [p. " .. context[2][1] .. "]"
-            end
-            labels[#labels + 1] = { word = prefix .. name, menu = menu }
+            labels[#labels + 1] = {
+              word = name,
+              number = parse_number(context[1]),
+              page = type(context[2]) == "table" and context[2][1] or nil,
+              cref = cref[name],
+              anchor = type(context[4]) == "table"
+                  and type(context[4][1]) == "string"
+                  and context[4][1]:match "^([^.]+)"
+                or nil,
+            }
           end
         end
       end
     end
   end
-  return labels
+  return labels, stamps
+end
+
+local function aux_changed(stamps)
+  if not stamps then
+    return true
+  end
+  for path, stamp in pairs(stamps) do
+    if file_stamp(path) ~= stamp then
+      return true
+    end
+  end
+  return false
 end
 
 local function external_files()
@@ -102,6 +124,9 @@ local function external_files()
   for _, line in ipairs(tex.parse_preamble(state.tex)) do
     if line:find("\\externaldocument", 1, true) then
       local name = line:match "{([^}]*)}" or ""
+      if not paths.is_abs(name) then
+        name = paths.join(state.root, name)
+      end
       result[#result + 1] = {
         tex = name .. ".tex",
         aux = name .. ".aux",
@@ -117,22 +142,25 @@ function M.labels()
   if type(state) ~= "table" or type(state.compiler) ~= "table" then
     return {}
   end
-  local files = { { state.compiler.get_file "aux", "" } }
+  local files = { { state.compiler.get_file "aux", "", state.tex, state.root } }
   local local_state = vim.b.vimtex_local
   if
     type(local_state) == "table"
     and (local_state.active == true or local_state.active == 1)
   then
     local main = require("vimtex.state").get(local_state.main_id)
-    files[#files + 1] = { main.compiler.get_file "aux", "" }
+    files[#files + 1] =
+      { main.compiler.get_file "aux", "", main.tex, main.root }
   end
   for _, item in ipairs(external_files()) do
-    files[#files + 1] = { item.aux, item.opt }
+    files[#files + 1] =
+      { item.aux, item.opt, item.tex, vim.fn.fnamemodify(item.tex, ":p:h") }
   end
 
   local store = cache.open("refcomplete", {
     ["local"] = true,
-    default = { labels = {}, ftime = -1 },
+    default = {},
+    validate = { label_types = 1 },
   })
   local labels = {}
   for _, item in ipairs(files) do
@@ -140,13 +168,23 @@ function M.labels()
     local stat = vim.uv.fs_stat(file)
     if stat and stat.type == "file" then
       local current = store:get(file)
-      local file_time = stat.mtime.sec
-      if file_time > current.ftime then
-        current.ftime = file_time
-        current.labels = parse_labels(file, prefix)
+      if aux_changed(current.stamps) then
+        current.labels, current.stamps = parse_labels(file)
         store.modified = true
       end
-      vim.list_extend(labels, current.labels)
+      local index = label_types.get(item[3], item[4])
+      for _, entry in ipairs(current.labels) do
+        local kind = label_types.resolve(index, entry)
+        local number = entry.number
+        if kind == "Equation" or kind == "Subequation" then
+          number = "(" .. number .. ")"
+        end
+        local menu = kind and kind .. " " .. number or number
+        if entry.page then
+          menu = menu .. " [p. " .. entry.page .. "]"
+        end
+        labels[#labels + 1] = { word = prefix .. entry.word, menu = menu }
+      end
     end
   end
   store:write()
@@ -158,31 +196,13 @@ function M.labels_manual()
   if type(state) ~= "table" then
     return {}
   end
-  local labels = {}
-  for _, line in ipairs(tex.parse(state.tex, { detailed = false })) do
-    if not line:find "^%s*%%" then
-      local start = 1
-      while true do
-        local comment = line:find("%", start, true)
-        if not comment then
-          break
-        end
-        if comment == 1 or line:sub(comment - 1, comment - 1) ~= "\\" then
-          line = line:sub(1, comment - 1)
-          break
-        end
-        start = comment + 1
-      end
-      for label in line:gmatch "\\label%s*{([^}]+)}" do
-        if label ~= "" then
-          labels[#labels + 1] = label
-        end
-      end
-    end
-  end
+  local index = label_types.get(state.tex, state.root)
   local result = {}
-  for _, label in ipairs(util.uniq_unsorted(labels)) do
-    result[#result + 1] = { word = label, menu = "[manual]" }
+  for _, word in ipairs(index.words) do
+    local entry = index.types[word]
+    local kind = entry.kind or entry.section
+    result[#result + 1] =
+      { word = word, menu = kind and kind .. " [manual]" or "[manual]" }
   end
   return result
 end

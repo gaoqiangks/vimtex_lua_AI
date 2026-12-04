@@ -24,7 +24,8 @@ call assert_true(index(s:label_names, 'eq:orphan') >= 0)
 
 " Test that manual labels have correct menu format
 for s:label in s:manual_labels
-  call assert_equal('[manual]', s:label.menu)
+  let s:kind = s:label.word ==# 'sec:intro' ? 'Section' : 'Equation'
+  call assert_equal(s:kind . ' [manual]', s:label.menu)
 endfor
 
 " Test completion includes manual labels
