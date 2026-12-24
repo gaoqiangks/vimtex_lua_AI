@@ -52,6 +52,28 @@ function workloads.indent()
   assert(vim.b.changedtick > tick and vim.bo.modified)
 end
 
+function workloads.prose()
+  local file = directory .. "/prose.tex"
+  local lines = { [[\documentclass{article}]], [[\begin{document}]] }
+  for i = 1, 200 do
+    lines[#lines + 1] = "\\section{Section " .. i .. "}"
+    lines[#lines + 1] = [[\begin{quote}]]
+    lines[#lines + 1] = [[A paragraph with \emph{emphasis} and $a+b=c$.]]
+    lines[#lines + 1] = [[Another line of text.]]
+    lines[#lines + 1] = [[\end{quote}]]
+  end
+  lines[#lines + 1] = [[\end{document}]]
+  vim.fn.writefile(lines, file)
+  edit(file)
+  timed("reindent_ms", function()
+    vim.cmd "silent normal! gg=G"
+  end)
+  for i = 5, 1000, 5 do
+    assert(vim.fn.indent(i) == vim.fn.shiftwidth())
+    assert(vim.fn.indent(i + 2) == 0)
+  end
+end
+
 function workloads.verbatim()
   local file = directory .. "/listing.tex"
   local lines = {

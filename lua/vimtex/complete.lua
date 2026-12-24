@@ -144,14 +144,14 @@ local function texmf(filetype)
   return util.copy_list(texmf_cache[filetype])
 end
 
-local function candidate_from_bib(entry)
+local function candidate_from_bib(entry, formats, author_length)
   local author = (entry.author or "Unknown"):gsub("~", " ")
-  local author_length = vim.g.vimtex_complete_bib.auth_len
+  local author_all = author
+  if author_length > 0 and #author > author_length then
+    author_all = vim.fn.strcharpart(author, 0, author_length)
+  end
   local substitutes = {
-    ["@author_all"] = author_length > 0 and author:sub(
-      1,
-      vim.str_byteindex(author, "utf-32", author_length, false)
-    ) or author,
+    ["@author_all"] = author_all,
     ["@author_short"] = author:gsub(",.*", " et al.", 1),
     ["@key"] = entry.key,
     ["@title"] = entry.title or "No title",
@@ -159,12 +159,7 @@ local function candidate_from_bib(entry)
     ["@year"] = entry.year or entry.date or "?",
   }
   local result = { word = entry.key }
-  for field, format in pairs {
-    mstr = vim.g.vimtex_complete_bib.match_str_fmt,
-    menu = vim.g.vimtex_complete_bib.menu_fmt,
-    info = vim.g.vimtex_complete_bib.info_fmt,
-    abbr = vim.g.vimtex_complete_bib.abbr_fmt,
-  } do
+  for field, format in pairs(formats) do
     if format and format ~= "" then
       format = format:gsub("@[%a_]+", function(marker)
         return tostring(substitutes[marker] or marker)
@@ -178,17 +173,15 @@ end
 local function complete_bib(regex)
   local project = require("vimtex.state").get(vim.b.vimtex_id)
   paths.pushd(vim.b.vimtex.root)
-  local files = require("vimtex.bib").files()
-  local signature = { vim.inspect(vim.g.vimtex_complete_bib) }
-  for _, file in ipairs(files) do
-    local stat = vim.uv.fs_stat(file)
-    signature[#signature + 1] = file
-    signature[#signature + 1] = stat
-        and (stat.size .. ":" .. stat.mtime.sec .. ":" .. stat.mtime.nsec)
-      or "missing"
-  end
-  local sources, read_lines =
+  local sources, read_lines, by_path =
     tex.snapshot(project.tex, { root = project.root, detailed = false })
+  local files = require("vimtex.bib").files(by_path)
+  local options = vim.g.vimtex_complete_bib
+  local signature = { vim.inspect(options) }
+  for _, file in ipairs(files) do
+    signature[#signature + 1] = file
+    signature[#signature + 1] = util.file_signature(vim.uv.fs_stat(file))
+  end
   signature[#signature + 1] = sources
   signature = table.concat(signature, "\0")
   local cached = bib_candidate_cache[project.tex]
@@ -196,10 +189,18 @@ local function complete_bib(regex)
   if cached and cached.signature == signature then
     result = cached.candidates
   else
+    -- Reading a dictionary from vim.g copies the entire table.
+    local formats = {
+      mstr = options.match_str_fmt,
+      menu = options.menu_fmt,
+      info = options.info_fmt,
+      abbr = options.abbr_fmt,
+    }
     result = {}
     for _, file in ipairs(files) do
       for _, entry in ipairs(parser.bib(file)) do
-        result[#result + 1] = candidate_from_bib(entry)
+        result[#result + 1] =
+          candidate_from_bib(entry, formats, options.auth_len)
       end
     end
     for _, line in ipairs(read_lines()) do
@@ -209,13 +210,13 @@ local function complete_bib(regex)
       if key ~= "" then
         table.insert(
           result,
-          candidate_from_bib {
+          candidate_from_bib({
             key = key,
             type = "thebibliography",
             author = "",
             year = "",
             title = key,
-          }
+          }, formats, options.auth_len)
         )
       end
     end
@@ -225,7 +226,7 @@ local function complete_bib(regex)
     })
   end
   paths.popd()
-  if vim.g.vimtex_complete_bib.simple == 1 then
+  if options.simple == 1 then
     return copy_candidates(filter(result, regex))
   end
   return copy_candidates(

@@ -111,6 +111,13 @@ test(
       input,
       "new content",
     }))
+    assert(vim.deep_equal(tex.parse(file, { root = directory }), {
+      { file, 1, input },
+      { child, 1, "new content" },
+      { file, 2, "between" },
+      { file, 3, input },
+      { child, 1, "new content" },
+    }))
   end
 )
 
@@ -257,6 +264,124 @@ test(
   end
 )
 
+test(
+  "9p source checks preserve order and recover from late callbacks",
+  function()
+    local file = write("book.tex", {
+      [[\input{one}]],
+      [[\input{two}]],
+      [[\input{three}]],
+      [[\input{one}]],
+    })
+    local one = write("one.tex", { "one" })
+    local two = write("two.tex", { "two" })
+    write("three.tex", { "three" })
+    local opts = { root = directory, detailed = false }
+    local expected = tex.parse(file, opts)
+    local is_9p, stat, wait = util.is_9p, vim.uv.fs_stat, vim.wait
+    local ok, err = pcall(function()
+      util.is_9p = function()
+        return true
+      end
+      local queued = 0
+      vim.uv.fs_stat = function(path, callback)
+        if callback then
+          queued = queued + 1
+          return stat(path, callback)
+        end
+        return stat(path)
+      end
+      assert(vim.deep_equal(tex.parse(file, opts), expected))
+      assert(queued == 3)
+      assert(vim.fn.delete(two) == 0)
+      assert(#tex.parse(file, opts) == #expected - 1)
+      write("two.tex", { "replacement" }, 1600000000)
+      assert(tex.parse(file, opts)[4] == "replacement")
+
+      -- Lose one request, time out on another, then deliver a stale result.
+      local late
+      vim.uv.fs_stat = function(path, callback)
+        if not callback then
+          return stat(path)
+        end
+        if path == one then
+          late = callback
+          return true
+        end
+        return nil, "unavailable"
+      end
+      vim.wait = function()
+        return false
+      end
+      local _, lines, signatures = tex.snapshot(file, opts)
+      assert(lines()[2] == "one" and lines()[4] == "replacement")
+      local before = signatures[one]
+      late(nil, { type = "file", size = 999, mtime = { sec = 1, nsec = 0 } })
+      assert(before and signatures[one] == before)
+    end)
+    util.is_9p, vim.uv.fs_stat, vim.wait = is_9p, stat, wait
+    assert(ok, err)
+  end
+)
+
+test(
+  "bibliography discovery shares checks and detects older sources",
+  function()
+    local complete = require("vimtex.complete").complete
+    write("first.bib", { "@book{bookone, title={One}}" })
+    write("second.bib", { "@book{booktwo, title={Two}}" })
+    local child = write("child.tex", { [[\bibliography{first}]] })
+    local stat, readable = vim.uv.fs_stat, vim.fn.filereadable
+    local checks, bib_checks = 0, 0
+    local ok, err = pcall(function()
+      vim.uv.fs_stat = function(path, ...)
+        if path == child then
+          checks = checks + 1
+        end
+        return stat(path, ...)
+      end
+      vim.fn.filereadable = function(path)
+        if path == "first.bib" then
+          bib_checks = bib_checks + 1
+        end
+        return readable(path)
+      end
+      assert(#complete("bib", "bookone") == 1)
+      assert(checks == 1, checks)
+      assert(bib_checks == 1, bib_checks)
+    end)
+    vim.uv.fs_stat, vim.fn.filereadable = stat, readable
+    assert(ok, err)
+    write("child.tex", { [[\bibliography{second}]] }, 1500000000)
+    assert(#complete("bib", "bookone") == 0)
+    assert(#complete("bib", "booktwo") == 1)
+    assert(vim.fn.delete(child) == 0)
+    assert(#complete("bib", "booktwo") == 0)
+  end
+)
+
+test(
+  "citation formats count characters and refresh between requests",
+  function()
+    local complete = require("vimtex.complete").complete
+    write("authors.bib", { "@book{multi, author={周明é}, title={Book}}" })
+    write("child.tex", { [[\bibliography{authors}]] })
+    local options = vim.g.vimtex_complete_bib
+    local ok, err = pcall(function()
+      for _, length in ipairs { 2, 0, 5 } do
+        vim.g.vimtex_complete_bib = vim.tbl_extend("force", options, {
+          auth_len = length,
+          menu_fmt = "@author_all",
+        })
+        local item = complete("bib", "multi")[1]
+        assert(item.menu == (length == 2 and "周明" or "周明é"), item.menu)
+      end
+    end)
+    vim.g.vimtex_complete_bib = options
+    assert(ok, err)
+  end
+)
+
 test("cached regex predicates preserve match() semantics", function()
   local ignorecase, cpoptions = vim.o.ignorecase, vim.o.cpoptions
   local ok, err = pcall(function()
@@ -275,6 +400,60 @@ test("cached regex predicates preserve match() semantics", function()
     assert(not matches("t", [=[[\t]]=]))
   end)
   vim.o.ignorecase, vim.o.cpoptions = ignorecase, cpoptions
+  assert(ok, err)
+end)
+
+test("bulk indentation rechecks verbatim rules and buffer contents", function()
+  local lines = {
+    [[\documentclass{article}]],
+    [[\begin{document}]],
+    [[\begin{quote}]],
+  }
+  for i = 1, 160 do
+    lines[#lines + 1] = "paragraph " .. i
+  end
+  lines[#lines + 1] = [[\end{quote}]]
+  lines[#lines + 1] = [[\end{document}]]
+  local path = write("plain.tex", lines)
+  local syntax = require "vimtex.syntax"
+  local stack, queries = syntax.stack, 0
+  local ok, err = pcall(function()
+    vim.cmd "syntax enable"
+    vim.cmd("silent edit " .. vim.fn.fnameescape(path))
+    require("vimtex.indent.tex").setup()
+    syntax.stack = function(...)
+      queries = queries + 1
+      return stack(...)
+    end
+    vim.cmd "silent normal! gg=G"
+    assert(vim.fn.indent(5) == vim.fn.shiftwidth())
+    assert(queries == 0, queries)
+
+    local function check_region(start, finish)
+      vim.api.nvim_buf_set_lines(
+        0,
+        3,
+        6,
+        false,
+        { start, "      code", finish }
+      )
+      queries = 0
+      vim.cmd "silent normal! gg=G"
+      assert(queries > 0 and vim.fn.indent(5) == 6)
+    end
+    check_region([[\begin{Verbatim}]], [[\end{Verbatim}]])
+    vim.api.nvim_buf_set_lines(0, 3, 6, false, { "START", "text", "STOP" })
+    vim.cmd "syntax sync match texSync grouphere texVerbZone /START/"
+    queries = 0
+    vim.cmd "silent normal! gg=G"
+    assert(queries > 0)
+    vim.cmd "syntax sync clear texSync"
+    vim.cmd "syntax region texVerbZoneExtra start=/START/ end=/STOP/"
+    check_region("START", "STOP")
+  end)
+  syntax.stack = stack
+  vim.cmd "bwipeout!"
+  vim.cmd "syntax off"
   assert(ok, err)
 end)
 

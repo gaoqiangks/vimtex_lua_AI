@@ -265,15 +265,23 @@ local function has_extension(path, extensions, ignore_case)
   return extensions[ignore_case and extension:lower() or extension]
 end
 
+function M.file_signature(stat)
+  return stat
+      and stat.type == "file"
+      and (stat.size .. ":" .. stat.mtime.sec .. ":" .. stat.mtime.nsec)
+    or "missing"
+end
+
+local linux = vim.fn.has "linux" == 1
+function M.is_9p(directory)
+  local fs = linux and vim.uv.fs_statfs(directory)
+  return fs and fs.type == 0x01021997 or false
+end
+
 -- On 9p (notably WSL Windows drives), serial directory reads can take
 -- hundreds of milliseconds. rg walks sibling directories concurrently.
-local linux = vim.fn.has "linux" == 1
 local function scan_9p(directory, extensions, ignore_case)
-  if not linux then
-    return
-  end
-  local fs = vim.uv.fs_statfs(directory)
-  if not fs or fs.type ~= 0x01021997 then
+  if not M.is_9p(directory) then
     return
   end
   local rg = vim.fn.exepath "rg"

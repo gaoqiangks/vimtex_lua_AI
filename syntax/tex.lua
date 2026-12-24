@@ -11,8 +11,18 @@ require("vimtex.options").init()
 require "vimtex.util"
 require "vimtex.syntax.core"
 vim.fn["VimtexSyntaxCore_init_options"]()
+local existing = vim.fn.execute "syntax list"
 vim.fn["VimtexSyntaxCore_init_rules"]()
 vim.fn["VimtexSyntaxCore_init_highlights"]()
+
+-- Record the core definitions before packages and user rules extend them.
+-- The indenter can then recognize an unchanged set without parsing regexes.
+vim.b.vimtex_verbatim_rules = nil
+if not existing:find("texVerbZone", 1, true) then
+  local rules =
+    vim.fn.execute "syntax list texVerbZone texVerbZoneInline texCmdVerb"
+  vim.b.vimtex_verbatim_rules = rules:match "(\ntexVerbZone .*)"
+end
 
 vim.b.vimtex_syntax_did_postinit = nil
 vim.b.vimtex_syntax = vim.empty_dict()

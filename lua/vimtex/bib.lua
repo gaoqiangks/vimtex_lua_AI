@@ -8,20 +8,17 @@ local function compiler_file(state, extension)
   return state.compiler.get_file(extension)
 end
 
-local function get_mtime(file)
-  local stat = vim.uv.fs_stat(file)
-  return stat and stat.mtime.sec + stat.mtime.nsec / 1e9 or -1
-end
-
 local function validate(files)
   local result = {}
   for _, file in ipairs(files) do
     if file ~= "" then
       file = file:gsub("%.bib$", "") .. ".bib"
-      if vim.fn.filereadable(file) ~= 1 then
+      local readable = vim.fn.filereadable(file)
+      if readable ~= 1 then
         file = kpsewhich.find(file)
+        readable = vim.fn.filereadable(file)
       end
-      if vim.fn.filereadable(file) == 1 then
+      if readable == 1 then
         result[#result + 1] = file
       end
     end
@@ -29,10 +26,10 @@ local function validate(files)
   return result
 end
 
-local function manual_files(state)
+local function manual_files(state, by_path)
   local store = cache.open("bibfiles", {
     ["local"] = true,
-    default = { files = {}, ftime = -1 },
+    default = { files = {} },
   })
   local local_state = vim.b.vimtex_local
   local id = type(local_state) == "table" and local_state.main_id
@@ -43,10 +40,12 @@ local function manual_files(state)
   for _, source in ipairs(sources) do
     local file = project.root .. "/" .. source
     local current = store:get(file)
-    local mtime = get_mtime(file)
-    if mtime > current.ftime then
+    -- Reuse the same checks as completion, including deletion and older mtimes.
+    local signature = by_path and by_path[file]
+      or util.file_signature(vim.uv.fs_stat(file))
+    if signature ~= current.signature then
       store.modified = true
-      current.ftime = mtime
+      current.signature = signature
       current.files = {}
 
       for _, line in ipairs(util.readfile(file)) do
@@ -101,7 +100,7 @@ local function manual_files(state)
   return unique
 end
 
-function M.files()
+function M.files(by_path)
   local state = vim.b.vimtex
   if type(state) ~= "table" then
     return {}
@@ -150,7 +149,7 @@ function M.files()
       end
     end
   end
-  return validate(manual_files(state))
+  return validate(manual_files(state, by_path))
 end
 
 return M

@@ -30,11 +30,50 @@ local function may_include(line)
 end
 
 local function file_signature(file)
-  local stat = vim.uv.fs_stat(file)
-  return stat
-      and stat.type == "file"
-      and (stat.size .. ":" .. stat.mtime.sec .. ":" .. stat.mtime.nsec)
-    or "missing"
+  return util.file_signature(vim.uv.fs_stat(file))
+end
+
+-- Each stat on a Windows drive can cost several milliseconds. Queue sibling
+-- files together, but still parse them in document order. Only process fast
+-- events while waiting, since this can run inside an omnifunc.
+local function check_siblings(includes, by_path)
+  local pending = 0
+  local queued = {}
+  local function drain()
+    if pending == 0 then
+      return true
+    end
+    local ok, done = pcall(vim.wait, 250, function()
+      return pending == 0
+    end, 1, true)
+    if ok and done then
+      return true
+    end
+    -- Ignore late callbacks. The reader checks any missing results inline.
+    by_path = nil
+    return false
+  end
+  for _, input in ipairs(includes) do
+    local file = input.file
+    if by_path[file] == nil and not queued[file] then
+      queued[file] = true
+      pending = pending + 1
+      local ok, request = pcall(vim.uv.fs_stat, file, function(err, stat)
+        if by_path and not err then
+          by_path[file] = util.file_signature(stat)
+        end
+        pending = pending - 1
+      end)
+      if not ok or not request then
+        pending = pending - 1
+      end
+      -- Bound the number of requests sharing libuv's worker pool.
+      if pending >= 32 and not drain() then
+        return
+      end
+    end
+  end
+  drain()
 end
 
 local function options(opts)
@@ -146,7 +185,6 @@ local function parse_current(file, root, signature)
     current.lines[#current.lines + 1] = { file, line_number, line }
     if may_include(line) and matches(line, input_pattern) then
       local result = M.input_parser(line, file, root)
-      current.lines[#current.lines + 1] = result
       if file == result.file then
         require("vimtex.log").error {
           "Recursive file inclusion!",
@@ -155,6 +193,7 @@ local function parse_current(file, root, signature)
           line,
         }
       else
+        current.lines[#current.lines + 1] = result
         current.includes[#current.includes + 1] = result
       end
     end
@@ -170,28 +209,44 @@ local function source_reader()
     persistent = false,
     default = {},
   })
-  local checked = {}
-  return function(file, root)
+  local checked, by_path = {}, {}
+  local parallel
+  local function read(file, root)
     local key = root .. "\0" .. file
     if not checked[key] then
       local current = store:get(key)
-      local signature = file_signature(file)
+      local signature = by_path[file] or file_signature(file)
+      by_path[file] = signature
       if signature ~= current.signature then
         current = parse_current(file, root, signature)
         store:set(key, current)
       end
       checked[key] = current
+      if #current.includes >= 3 then
+        if parallel == nil then
+          parallel = not vim.in_fast_event() and util.is_9p(root)
+        end
+        if parallel then
+          check_siblings(current.includes, by_path)
+        end
+      end
     end
     return checked[key]
   end
+  return read, by_path
 end
 
 local function parse_recursive(file, root, read, active, parsed, detailed)
   if active[file] then
     return
   end
-  active[file] = true
   local current = read(file, root)
+  -- Leaf files already hold a contiguous array of {file, number, text}.
+  if detailed and #current.includes == 0 and table.move then
+    table.move(current.lines, 1, #current.lines, #parsed + 1, parsed)
+    return
+  end
+  active[file] = true
   for _, value in ipairs(current.lines or {}) do
     if value[1] then
       parsed[#parsed + 1] = detailed and value or value[3]
@@ -290,11 +345,11 @@ function M.parse_files(file, opts)
   return util.uniq_unsorted(files)
 end
 
----Fingerprint the inclusion tree and defer flattening until a cache miss.
----Use the returned reader only within this request.
+---Return the tree signature, a deferred line reader and per-file signatures
+---checked for this request. Do not reuse them across completion requests.
 function M.snapshot(file, opts)
   opts = options(opts)
-  local read = source_reader()
+  local read, by_path = source_reader()
   local signatures = {}
   walk_files(file, opts.root, read, {}, function(path, root, signature)
     signatures[#signatures + 1] = root .. "\0" .. path .. "\0" .. signature
@@ -302,7 +357,8 @@ function M.snapshot(file, opts)
   return table.concat(signatures, "\0"),
     function()
       return parse_lines(file, opts, read)
-    end
+    end,
+    by_path
 end
 
 function M.signature(file, opts)

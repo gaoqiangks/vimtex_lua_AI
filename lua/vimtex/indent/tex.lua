@@ -57,11 +57,14 @@ local function in_verbatim(line_number, line)
   return zone and not environment
 end
 
-local function previous_line(line_number)
+local function previous_line(line_number, plain)
   local line = get_line(line_number)
   while
     line_number > 0
-    and (line:find "^%s*%%" ~= nil or in_verbatim(line_number, line))
+    and (
+      line:find "^%s*%%" ~= nil
+      or (not plain and in_verbatim(line_number, line))
+    )
   do
     line_number = vim.fn.prevnonblank(line_number - 1)
     line = get_line(line_number)
@@ -326,6 +329,72 @@ local function indent_tikz(config, line_number, previous)
   return 0
 end
 
+-- Only \verb and \begin{[vV]erbatim} start the two core regions.
+-- Check once for a long = operation. Any additional zone, reference to a
+-- core zone or unexpected :syntax list format keeps the syntax-stack path.
+local function start_pass(config)
+  local core = vim.b.vimtex_verbatim_rules
+  if not core or vim.fn.search([[\c\\verb\|\\begin{verbatim}]], "ncw") > 0 then
+    return
+  end
+  -- Sync matches can enter a region without matching its start pattern.
+  local rules = vim.fn.execute "syntax list" .. vim.fn.execute "syntax sync"
+  local first, last = rules:find(core, 1, true)
+  if not first then
+    return
+  end
+  rules = rules:sub(1, first - 1) .. rules:sub(last + 1)
+  for _, name in ipairs {
+    "texVerbZone",
+    "texLstZone",
+    "texMarkdownZone",
+    "texMintedZone",
+    "ALL",
+    "CONTAINED",
+  } do
+    if rules:find(name, 1, true) then
+      return
+    end
+  end
+  return {
+    tick = vim.api.nvim_buf_get_changedtick(0),
+    last = vim.fn.prevnonblank(vim.fn.line "']"),
+    sync_tikz = config.tikz and rules:find("texTikzZone", 1, true),
+  }
+end
+
+local function skip_verbatim(config, lnum)
+  if vim.v.lnum ~= lnum or vim.v.operator ~= "=" then
+    return false
+  end
+  -- Amortize :syntax list only over large ranges starting at the top.
+  if lnum == 1 then
+    config.pass = vim.fn.line "']" >= 128
+        and vim.fn.mode(1) == "no"
+        and start_pass(config)
+      or nil
+  end
+  local pass = config.pass
+  if not pass then
+    return false
+  end
+  if
+    pass.tick ~= vim.api.nvim_buf_get_changedtick(0) or vim.fn.line "'[" ~= 1
+  then
+    config.pass = nil
+    return false
+  end
+  if lnum >= pass.last then
+    config.pass = nil
+  end
+  if pass.sync_tikz then
+    -- Keep Neovim's syntax state moving forward for TikZ. Jumping directly
+    -- to a drawing command can lose an enclosing multiline region.
+    vim.fn.synstack(lnum, 1)
+  end
+  return true
+end
+
 function M.indent(line_number)
   local config = configs[vim.api.nvim_get_current_buf()]
   if not config then
@@ -334,12 +403,13 @@ function M.indent(line_number)
   local line = get_line(line_number)
   -- Nonempty verbatim lines keep their indent. Walking back to the opening
   -- environment for each of them makes large code listings quadratic.
-  local verbatim = in_verbatim(line_number, line)
+  local plain = skip_verbatim(config, line_number)
+  local verbatim = not plain and in_verbatim(line_number, line)
   if verbatim and line ~= "" then
     return vim.fn.indent(line_number)
   end
   local previous_number, previous =
-    previous_line(vim.fn.prevnonblank(line_number - 1))
+    previous_line(vim.fn.prevnonblank(line_number - 1), plain)
   if previous_number == 0 then
     return vim.fn.indent(line_number)
   end

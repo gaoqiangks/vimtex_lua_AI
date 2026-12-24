@@ -7,9 +7,6 @@ vim.cmd [==[
 " Email:      karl.yngve@gmail.com
 "
 
-" This script has a lot of unicode characters (for conceals)
-scriptencoding utf-8
-
 " ## Performance tips
 "
 " Due to the way (neo)vim implements syntax highlighting, having hundreds of
@@ -42,6 +39,19 @@ scriptencoding utf-8
 "
 " For reference: https://github.com/lervag/vimtex/pull/3006
 
+
+" Define a script-local function first so Neovim 0.10 assigns the same
+" script ID to the public functions and their script-local helpers.
+function! s:gather_newtheorems() abort " {{{1
+  let l:lines = v:lua.require('vimtex.parser').preamble(b:vimtex.tex, {'cached': v:true})
+
+  call filter(l:lines, {_, x -> x =~# '^\s*\\newtheorem\>'})
+  call map(l:lines, {_, x -> matchstr(x, '^\s*\\newtheorem\>\*\?{\zs[^}]*')})
+
+  return l:lines
+endfunction
+
+" }}}1
 
 function! VimtexSyntaxCore_init_rules() abort " {{{1
   " Operators and similar
@@ -2678,17 +2688,6 @@ function! s:match_conceal_sections() abort " {{{1
   call VimtexSyntaxCore_new_arg('texPartConcArgTitle', {
         \ 'opts': 'contained concealends'
         \})
-endfunction
-
-" }}}1
-
-function! s:gather_newtheorems() abort " {{{1
-  let l:lines = v:lua.require('vimtex.parser').preamble(b:vimtex.tex, {'cached': v:true})
-
-  call filter(l:lines, {_, x -> x =~# '^\s*\\newtheorem\>'})
-  call map(l:lines, {_, x -> matchstr(x, '^\s*\\newtheorem\>\*\?{\zs[^}]*')})
-
-  return l:lines
 endfunction
 
 " }}}1

@@ -9,6 +9,6 @@ benchmark:
 	@$(MYVIM) -l benchmark.lua
 
 benchmark-workloads:
-	@for workload in toc indent verbatim fold bib editing quickfix; do \
+	@for workload in toc indent prose verbatim fold bib editing quickfix; do \
 		$(MYVIM) -l workloads.lua $$workload || exit 1; \
 	done
