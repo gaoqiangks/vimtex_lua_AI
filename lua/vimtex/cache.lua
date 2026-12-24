@@ -58,9 +58,9 @@ function Cache:read()
   end
 
   self.ftime = mtime
-  local lines = util.readfile(self.path)
-  local contents = table.concat(lines)
-  if contents == "" then
+  -- JSON accepts newlines. Avoid scanning and rejoining large candidate lists.
+  local contents = util.read_bytes(self.path)
+  if not contents or contents == "" then
     return
   end
 
@@ -123,10 +123,22 @@ function Cache:write(force)
     )
     return
   end
-  local written = pcall(vim.fn.writefile, { encoded }, self.path)
-  if written then
+  -- Readers in other sessions should only see a complete JSON document.
+  local fd, temporary = vim.uv.fs_mkstemp(self.path .. ".XXXXXX")
+  if not fd then
+    return
+  end
+  local written = vim.uv.fs_write(fd, encoded, 0)
+  local closed = vim.uv.fs_close(fd)
+  if
+    written == #encoded
+    and closed
+    and vim.uv.fs_rename(temporary, self.path)
+  then
     self.ftime = get_mtime(self.path)
     self.modified = 0
+  else
+    vim.uv.fs_unlink(temporary)
   end
 end
 
@@ -223,6 +235,23 @@ end
 function M.clear(name)
   if not name or name == "" then
     return
+  end
+  if name == "ALL" or name == "bibcomplete" then
+    local complete = package.loaded["vimtex.complete"]
+    if complete then
+      complete.clear_bib_cache()
+    end
+    if
+      name == "bibcomplete"
+      and vim.g.vimtex_cache_persistent ~= false
+      and vim.g.vimtex_cache_persistent ~= 0
+    then
+      for _, file in
+        ipairs(vim.fn.globpath(root(), "bibcomplete_lua_*.json", false, true))
+      do
+        vim.fn.delete(file)
+      end
+    end
   end
   if name == "ALL" then
     caches = {}

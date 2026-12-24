@@ -329,7 +329,7 @@ local function indent_tikz(config, line_number, previous)
   return 0
 end
 
--- Only \verb and \begin{[vV]erbatim} start the two core regions.
+-- Only skip stock verbatim and listings rules with no matching starts.
 -- Check once for a long = operation. Any additional zone, reference to a
 -- core zone or unexpected :syntax list format keeps the syntax-stack path.
 local function start_pass(config)
@@ -337,16 +337,25 @@ local function start_pass(config)
   if not core or vim.fn.search([[\c\\verb\|\\begin{verbatim}]], "ncw") > 0 then
     return
   end
-  -- Sync matches can enter a region without matching its start pattern.
-  local rules = vim.fn.execute "syntax list" .. vim.fn.execute "syntax sync"
-  local first, last = rules:find(core, 1, true)
-  if not first then
+  if
+    type(core) == "table"
+    and vim.fn.search([[\c\\lst\|\\begin{lstlisting}]], "ncw") > 0
+  then
     return
   end
-  rules = rules:sub(1, first - 1) .. rules:sub(last + 1)
+  -- Sync matches can enter a region without matching its start pattern.
+  local rules = vim.fn.execute "syntax list" .. vim.fn.execute "syntax sync"
+  for _, definition in ipairs(type(core) == "table" and core or { core }) do
+    local first, last = rules:find(definition, 1, true)
+    if not first or rules:sub(last + 1, last + 2) == "\n " then
+      return
+    end
+    rules = rules:sub(1, first - 1) .. rules:sub(last + 1)
+  end
   for _, name in ipairs {
     "texVerbZone",
     "texLstZone",
+    "texLstInlineOpt",
     "texMarkdownZone",
     "texMintedZone",
     "ALL",
@@ -359,7 +368,9 @@ local function start_pass(config)
   return {
     tick = vim.api.nvim_buf_get_changedtick(0),
     last = vim.fn.prevnonblank(vim.fn.line "']"),
-    sync_tikz = config.tikz and rules:find("texTikzZone", 1, true),
+    sync_tikz = config.tikz
+      and rules:find("texTikzZone", 1, true)
+      and vim.fn.search([[\\begin\s*{tikzpicture\*\?}]], "ncw") > 0,
   }
 end
 

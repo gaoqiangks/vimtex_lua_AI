@@ -1,6 +1,32 @@
 local M = {}
 
+local function stock_rules()
+  local core = vim.b.vimtex_verbatim_rules
+  if type(core) ~= "string" then
+    return false
+  end
+  local rules =
+    vim.fn.execute "syntax list texVerbZone texVerbZoneInline texCmdVerb"
+  if not rules:find(core, 1, true) then
+    return false
+  end
+  -- A highlight link can survive from another buffer. Any actual syntax
+  -- definition here means the set of entry points is unknown.
+  for _, name in ipairs { "texLstZone", "texLstZoneInline", "texLstInlineOpt" } do
+    if
+      vim.fn.hlexists(name) == 1
+      and not vim.fn
+        .execute("syntax list " .. name)
+        :match("\n" .. name .. "%s+xxx links to %w+$")
+    then
+      return false
+    end
+  end
+  return true
+end
+
 function M.load(_)
+  local stock = stock_rules()
   vim.cmd [==[
 function! VimtexSyntaxPackage_listings() abort
   let b:vimtex_syntax.listings.nested = map(
@@ -97,6 +123,27 @@ endfunction
 call VimtexSyntaxPackage_listings()
 delfunction VimtexSyntaxPackage_listings
   ]==]
+  -- Only the stock, non-nested rules have a known set of entry points.
+  if not stock or #vim.b.vimtex_syntax.listings.nested > 0 then
+    return
+  end
+  local groups = {}
+  for _, name in ipairs {
+    "texVerbZone",
+    "texVerbZoneInline",
+    "texCmdVerb",
+    "texLstZone",
+    "texLstZoneInline",
+    "texLstInlineOpt",
+  } do
+    local definition =
+      vim.fn.execute("syntax list " .. name):match("\n" .. name .. " .*")
+    if not definition then
+      return
+    end
+    groups[#groups + 1] = definition
+  end
+  vim.b.vimtex_verbatim_rules = groups
 end
 
 return M

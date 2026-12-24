@@ -224,23 +224,30 @@ function M.command(command)
   )
 end
 
----Read a text file without crossing through Vimscript's readfile().
----This is especially faster for project files on WSL-mounted filesystems.
+---Read a regular file without splitting or normalizing its bytes.
 ---@param path string
----@return string[]
----@return boolean
-function M.readfile(path)
+---@return string?
+function M.read_bytes(path)
   local fd = vim.uv.fs_open(path, "r", 438)
   if not fd then
-    return {}, false
+    return
   end
   local stat = vim.uv.fs_fstat(fd)
   if not stat then
     vim.uv.fs_close(fd)
-    return {}, false
+    return
   end
-  local data = stat.size > 0 and vim.uv.fs_read(fd, stat.size, 0) or ""
+  local data = stat.size == 0 and "" or vim.uv.fs_read(fd, stat.size, 0)
   vim.uv.fs_close(fd)
+  return data
+end
+
+---Read a text file without crossing through Vimscript's readfile().
+---@param path string
+---@return string[]
+---@return boolean
+function M.readfile(path)
+  local data = M.read_bytes(path)
   if not data or data == "" then
     return {}, data ~= nil
   end

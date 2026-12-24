@@ -469,10 +469,24 @@ local function copy_entries(entries)
   return result
 end
 
+-- Replacements and restored backups can keep both the size and the mtime.
+function M.signature(stat)
+  if not stat or stat.type ~= "file" then
+    return "missing"
+  end
+  return table.concat({
+    util.file_signature(stat),
+    stat.ino,
+    stat.ctime.sec,
+    stat.ctime.nsec,
+  }, ":")
+end
+
 ---Parse the specified bibtex file
 ---The parser adheres to the format description found here:
 ---http://www.bibtex.org/Format/
 ---@param filename string
+---@param opts? {backend?: string, readonly?: boolean} Only request readonly entries if the caller never mutates them.
 ---@return BibReference[]
 function M.parse(filename, opts)
   opts = opts or {}
@@ -484,17 +498,21 @@ function M.parse(filename, opts)
   if not stat or stat.type ~= "file" then
     return {}
   end
+  -- source_file retains the caller's spelling, even for relative paths.
   local cache_key = filename .. "\0" .. backend
-  local signature = stat.size .. ":" .. stat.mtime.sec .. ":" .. stat.mtime.nsec
+  if not require("vimtex.paths").is_abs(filename) then
+    cache_key = vim.fn.getcwd() .. "\0" .. cache_key
+  end
+  local signature = M.signature(stat)
   local cached = parse_cache[cache_key]
   if cached and cached.signature == signature then
-    return copy_entries(cached.entries)
+    return opts.readonly and cached.entries or copy_entries(cached.entries)
   end
   if backend == "bibtex" then
     local result = parse_with_bibtex(filename)
     cache_parsed(cache_key, {
       signature = signature,
-      entries = copy_entries(result),
+      entries = opts.readonly and result or copy_entries(result),
     })
     return result
   end
@@ -532,7 +550,7 @@ function M.parse(filename, opts)
   end
   cache_parsed(cache_key, {
     signature = signature,
-    entries = copy_entries(result),
+    entries = opts.readonly and result or copy_entries(result),
   })
   return result
 end

@@ -15,13 +15,16 @@ and optimizing frequently used parsing and editing paths.
 
 ## Performance
 
-The [2026-12-25 comparison with upstream VimTeX](test/test-performance/upstream-2026-12-25.md)
-uses both plugins' defaults under Neovim 0.13.0. With populated caches, time
-to first redraw fell from 92 to 56 ms on `minisurf` and from 138 to 86 ms
-on the lecture project. Small files opened in about the same time. Repeated
-command completion was faster in Lua. Upstream was faster on both projects
-for the first command completion with an empty package cache. It also returned
-the first citation list sooner after restarting Neovim with a populated cache.
+The [latest measurements](test/test-performance/optimization-2026-12-25.md)
+compare the optimized runtime with both the previous Lua revision and
+upstream VimTeX using default settings. On two real projects, the first
+command completion with an empty cache took about 0.16 seconds, down from
+1.3 seconds. Reindenting the two chapters took 91–95% less time. With
+50,000 generated references, the first citation list after restarting
+Neovim took 188 ms, down from 1,250 ms.
+
+The [earlier upstream comparison](test/test-performance/upstream-2026-12-25.md)
+also covers startup, project parsing, navigation, diagnostics and graphics.
 
 In the [comparison between Lua revisions](test/test-performance/audit-2026-12-25.md#follow-up-measurements),
 reindenting a 3,363-line thesis took 47% less time than at `3249364`. On a WSL

@@ -1,4 +1,7 @@
-"""Paired comparison against an unmodified upstream VimTeX checkout."""
+"""Compare against upstream VimTeX or an earlier Lua checkout.
+
+The 'upstream' column always identifies the positional reference checkout.
+"""
 
 import argparse
 import json
@@ -248,7 +251,10 @@ def main():
         p.error("--entries must be positive")
     args.lua, args.upstream = args.lua.resolve(), args.upstream.resolve()
     assert (args.lua / "plugin/vimtex.lua").exists()
-    assert (args.upstream / "plugin/vimtex.vim").exists()
+    if not any(
+        (args.upstream / f"plugin/vimtex.{ext}").is_file() for ext in ("vim", "lua")
+    ):
+        p.error("The reference checkout must contain a VimTeX plugin")
     with (
         tempfile.TemporaryDirectory() as scratch,
         tempfile.TemporaryDirectory(dir=args.workdir) as inputs,

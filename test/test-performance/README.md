@@ -1,6 +1,8 @@
 # Performance audit, 2026-10-19
 
-For a head-to-head test with both plugins at their defaults, see the
+See the [latest completion and indentation results](optimization-2026-12-25.md)
+for comparisons with the previous Lua revision and upstream VimTeX.
+For the broader test with both plugins at their defaults, see the
 [2026-12-25 upstream comparison](upstream-2026-12-25.md) and its
 [paired samples](upstream-2026-12-25.csv).
 

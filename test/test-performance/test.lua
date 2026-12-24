@@ -136,6 +136,49 @@ test("preamble refreshes included files with older mtimes", function()
 end)
 
 test(
+  "parallel preamble checks retry failed requests and detect restores",
+  function()
+    local root_file = write("parallel.tex", {
+      [[\input{parallel-settings}]],
+      [[\begin{document}]],
+    })
+    local child = write("parallel-settings.tex", { "before" }, 1700000000)
+    local is_9p, stat = util.is_9p, vim.uv.fs_stat
+    local requests = 0
+    local ok, err = pcall(function()
+      util.is_9p = function()
+        return true
+      end
+      local function content()
+        return table.concat(
+          tex.parse_preamble(root_file, { root = directory }),
+          "\n"
+        )
+      end
+      assert(content():find("before", 1, true))
+      vim.uv.fs_stat = function(path, callback)
+        if path == child and callback then
+          requests = requests + 1
+          if requests == 1 then
+            return nil
+          end
+        end
+        return stat(path, callback)
+      end
+      write("parallel-settings.tex", { "after" }, 1500000000)
+      assert(content():find("after", 1, true))
+      assert(vim.fn.delete(child) == 0)
+      assert(not content():find("after", 1, true))
+      write("parallel-settings.tex", { "restored" }, 1400000000)
+      assert(content():find("restored", 1, true))
+      assert(requests == 3)
+    end)
+    util.is_9p, vim.uv.fs_stat = is_9p, stat
+    assert(ok, err)
+  end
+)
+
+test(
   "project caches refresh child changes, deletion, and recreation",
   function()
     local parser = require "vimtex.parser"
@@ -456,6 +499,60 @@ test("bulk indentation rechecks verbatim rules and buffer contents", function()
   vim.cmd "syntax off"
   assert(ok, err)
 end)
+
+test(
+  "bulk indentation with listings checks actual regions and custom rules",
+  function()
+    local lines = {
+      [[\documentclass{article}]],
+      [[\usepackage{listings}]],
+      [[\begin{document}]],
+      [[\begin{quote}]],
+    }
+    for i = 1, 150 do
+      lines[#lines + 1] = "text " .. i
+    end
+    lines[#lines + 1] = [[\end{quote}]]
+    lines[#lines + 1] = [[\end{document}]]
+    local path = write("listing.tex", lines)
+    local syntax = require "vimtex.syntax"
+    local stack, queries = syntax.stack, 0
+    local ok, err = pcall(function()
+      vim.cmd "syntax enable"
+      vim.cmd("silent edit " .. vim.fn.fnameescape(path))
+      require("vimtex.indent.tex").setup()
+      syntax.stack = function(...)
+        queries = queries + 1
+        return stack(...)
+      end
+      local function indent(first, last)
+        vim.api.nvim_buf_set_lines(
+          0,
+          4,
+          7,
+          false,
+          { first, "      code", last }
+        )
+        queries = 0
+        vim.cmd "silent normal! gg=G"
+      end
+      indent("plain", "text")
+      assert(queries == 0, queries)
+      assert(vim.fn.indent(6) == vim.fn.shiftwidth())
+      indent([[\begin{lstlisting}]], [[\end{lstlisting}]])
+      assert(queries > 0 and vim.fn.indent(6) == 6)
+      indent([[\lstinline|text|]], "text")
+      assert(queries > 0)
+      vim.cmd "syntax region texLstZone start=/START/ end=/STOP/"
+      indent("START", "STOP")
+      assert(queries > 0 and vim.fn.indent(6) == 6)
+    end)
+    syntax.stack = stack
+    vim.cmd "bwipeout!"
+    vim.cmd "syntax off"
+    assert(ok, err)
+  end
+)
 
 test("verbatim indentation avoids rescanning every preceding line", function()
   vim.cmd "enew"

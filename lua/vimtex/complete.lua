@@ -28,6 +28,10 @@ local function cache_bib_candidates(key, value)
   bib_candidate_cache[key] = value
 end
 
+function M.clear_bib_cache()
+  bib_candidate_cache, bib_candidate_order = {}, {}
+end
+
 local function copy_candidates(candidates)
   local result = {}
   for index, candidate in ipairs(candidates) do
@@ -161,26 +165,86 @@ local function candidate_from_bib(entry, formats, author_length)
   local result = { word = entry.key }
   for field, format in pairs(formats) do
     if format and format ~= "" then
-      format = format:gsub("@[%a_]+", function(marker)
-        return tostring(substitutes[marker] or marker)
-      end)
-      result[field] = format
+      result[field] = format:gsub("@[%a_]+", substitutes)
     end
   end
   return result
 end
 
-local function complete_bib(regex)
+local function valid_library(record, signature)
+  if
+    type(record) ~= "table"
+    or record.signature ~= signature
+    or type(record.candidates) ~= "table"
+    or not vim.islist(record.candidates)
+    or #record.candidates == 0
+  then
+    return false
+  end
+  for _, entry in ipairs(record.candidates) do
+    if type(entry) ~= "table" or type(entry.word) ~= "string" then
+      return false
+    end
+  end
+  return true
+end
+
+-- A library can be shared by many projects. Keep project-local \bibitems
+-- out of its disk cache, and release the cache handle after each miss.
+local function library_candidates(file, signature, formats, author_length)
+  local cache = require "vimtex.cache"
+  local persistent = vim.g.vimtex_cache_persistent
+  local name, store
+  if persistent ~= 0 and persistent ~= false then
+    name = "bibcomplete_lua_" .. vim.fn.sha256(file)
+    store = cache.open(name)
+    local record = store:get "library"
+    if valid_library(record, signature) then
+      cache.close(name)
+      return record.candidates
+    end
+  end
+  local candidates = {}
+  for i, entry in ipairs(parser.bib(file, { readonly = true })) do
+    candidates[i] = candidate_from_bib(entry, formats, author_length)
+  end
+  if store then
+    if #candidates > 0 then
+      store:set("library", { signature = signature, candidates = candidates })
+    end
+    cache.close(name)
+  end
+  return candidates
+end
+
+local function complete_bib(regex, _, transfer)
   local project = require("vimtex.state").get(vim.b.vimtex_id)
-  paths.pushd(vim.b.vimtex.root)
+  paths.pushd(project.root)
   local sources, read_lines, by_path =
     tex.snapshot(project.tex, { root = project.root, detailed = false })
   local files = require("vimtex.bib").files(by_path)
+  for i, file in ipairs(files) do
+    files[i] = vim.fn.fnamemodify(file, ":p")
+  end
+  paths.popd()
   local options = vim.g.vimtex_complete_bib
-  local signature = { vim.inspect(options) }
-  for _, file in ipairs(files) do
-    signature[#signature + 1] = file
-    signature[#signature + 1] = util.file_signature(vim.uv.fs_stat(file))
+  -- Only construction options affect the stored strings. Match options
+  -- such as simple and ignore_case are applied on every request.
+  local settings = vim.json.encode {
+    1,
+    vim.g.vimtex_parser_bib_backend,
+    options.auth_len,
+    options.match_str_fmt,
+    options.menu_fmt,
+    options.info_fmt,
+    options.abbr_fmt,
+  }
+  local signature, stamps = { settings }, {}
+  for _, path in ipairs(files) do
+    local stamp = require("vimtex.parser.bib").signature(vim.uv.fs_stat(path))
+    stamps[path] = settings .. "\0" .. stamp
+    signature[#signature + 1] = path
+    signature[#signature + 1] = stamp
   end
   signature[#signature + 1] = sources
   signature = table.concat(signature, "\0")
@@ -197,11 +261,22 @@ local function complete_bib(regex)
       abbr = options.abbr_fmt,
     }
     result = {}
+    local libraries = {}
     for _, file in ipairs(files) do
-      for _, entry in ipairs(parser.bib(file)) do
-        result[#result + 1] =
-          candidate_from_bib(entry, formats, options.auth_len)
+      local library = libraries[file] or cached and cached.libraries[file]
+      if not library or library.signature ~= stamps[file] then
+        library = {
+          signature = stamps[file],
+          candidates = library_candidates(
+            file,
+            stamps[file],
+            formats,
+            options.auth_len
+          ),
+        }
       end
+      libraries[file] = library
+      vim.list_extend(result, library.candidates)
     end
     for _, line in ipairs(read_lines()) do
       local key = line:find("\\bibitem", 1, true)
@@ -223,15 +298,14 @@ local function complete_bib(regex)
     cache_bib_candidates(project.tex, {
       signature = signature,
       candidates = result,
+      libraries = libraries,
     })
   end
-  paths.popd()
-  if options.simple == 1 then
-    return copy_candidates(filter(result, regex))
-  end
-  return copy_candidates(
-    filter(result, regex, { anchor = false, key = "mstr" })
-  )
+  local filtered = options.simple == 1 and filter(result, regex)
+    or filter(result, regex, { anchor = false, key = "mstr" })
+  -- v:lua copies the list into Vimscript. Lua callers and close_braces()
+  -- still need independent candidates because they can mutate the result.
+  return transfer and filtered or copy_candidates(filtered)
 end
 
 local function complete_ref(regex, context)
@@ -272,29 +346,40 @@ local function complete_ref(regex, context)
   return result
 end
 
-local function packages()
-  local result = { "default", "class-" .. (vim.b.vimtex.documentclass or "") }
-  vim.list_extend(result, vim.tbl_keys(vim.b.vimtex.packages or {}))
-  local queue, seen = util.copy_list(result), {}
+local function package_filename(package)
+  return package:match "^class%-" and package:sub(7) .. ".cls"
+    or package .. ".sty"
+end
+
+local function packages(state)
+  local result = { "default", "class-" .. (state.documentclass or "") }
+  vim.list_extend(result, vim.tbl_keys(state.packages or {}))
+  local seen, missing, definitions = {}, {}, {}
   local index = 1
-  while index <= #queue do
-    local package = queue[index]
+  while index <= #result do
+    local package = result[index]
     index = index + 1
     if not seen[package] then
       seen[package] = true
       local file = complete_dir .. "/" .. package
-      if vim.fn.filereadable(file) == 1 then
-        for _, line in ipairs(util.readfile(file)) do
+      local lines, readable = util.readfile(file)
+      if readable then
+        definitions[package] = lines
+        for _, line in ipairs(lines) do
           local included = line:match "^#%s*include:%s*(.-)%s*$"
           if included and not seen[included] then
             table.insert(result, included)
-            table.insert(queue, included)
           end
         end
+      elseif not package_candidate_cache[state.root .. "\0" .. package] then
+        missing[#missing + 1] = package_filename(package)
       end
     end
   end
-  return result
+  if #missing > 1 then
+    require("vimtex.kpsewhich").prefetch(missing)
+  end
+  return result, definitions
 end
 
 local function parse_source(lines, package)
@@ -358,25 +443,16 @@ local function get_package_store()
   return package_store
 end
 
-local function load_package(package, kind)
-  local memory = package_candidate_cache[package]
+local function load_package(package, lines, root)
+  local key = lines and package or root .. "\0" .. package
+  local memory = package_candidate_cache[key]
   if memory then
-    return kind and (memory[kind] or {}) or memory
+    return memory
   end
 
-  local file = complete_dir .. "/" .. package
-  local lines, readable = util.readfile(file)
-  local source
-  local stat
-  if readable then
-    source = file
-    stat = vim.uv.fs_stat(file)
-  else
-    source = package:match "^class%-"
-        and require("vimtex.kpsewhich").find(package:sub(7) .. ".cls")
-      or require("vimtex.kpsewhich").find(package .. ".sty")
-    stat = source ~= "" and vim.uv.fs_stat(source) or nil
-  end
+  local source = lines and complete_dir .. "/" .. package
+    or require("vimtex.kpsewhich").find(package_filename(package))
+  local stat = source ~= "" and vim.uv.fs_stat(source) or nil
 
   local store = get_package_store()
   local signature = stat
@@ -387,12 +463,12 @@ local function load_package(package, kind)
     or source
   local stored = store.data[package] or {}
   if stored.signature == signature and type(stored.candidates) == "table" then
-    package_candidate_cache[package] = stored.candidates
-    return kind and (stored.candidates[kind] or {}) or stored.candidates
+    package_candidate_cache[key] = stored.candidates
+    return stored.candidates
   end
 
   local result
-  if readable then
+  if lines then
     result = { cmd = {}, env = {} }
     for _, line in ipairs(lines) do
       if line:match "^%a" then
@@ -416,10 +492,10 @@ local function load_package(package, kind)
   else
     result = parse_source(util.readfile(source), package)
   end
-  package_candidate_cache[package] = result
+  package_candidate_cache[key] = result
   store.data[package] = { signature = signature, candidates = result }
   store.modified = true
-  return kind and (result[kind] or {}) or result
+  return result
 end
 
 local function document_candidates(lines)
@@ -467,8 +543,10 @@ local function complete_commands(regex, kind)
   local cached = command_candidate_cache[cache_key]
   if not cached or cached.signature ~= signature then
     local result = document_candidates(read_lines())
-    for _, package in ipairs(packages()) do
-      local package_result = load_package(package)
+    local names, definitions = packages(state)
+    for _, package in ipairs(names) do
+      local package_result =
+        load_package(package, definitions[package], state.root)
       vim.list_extend(result.cmd, package_result.cmd or {})
       vim.list_extend(result.env, package_result.env or {})
     end
@@ -745,7 +823,7 @@ local function close_braces(candidates)
   return candidates
 end
 
-function M.omnifunc(findstart, base)
+function M.omnifunc(findstart, base, from_vim)
   if findstart == 1 then
     active = nil
     local position = vim.fn.col "." - 1
@@ -773,11 +851,11 @@ function M.omnifunc(findstart, base)
   elseif not active then
     return {}
   end
-  local result = active.complete(base, active.context or "")
-  return vim.g.vimtex_complete_close_braces == 1
-      and active.inside_braces ~= false
-      and close_braces(result)
-    or result
+  local close = vim.g.vimtex_complete_close_braces == 1
+    and active.inside_braces ~= false
+  local result =
+    active.complete(base, active.context or "", from_vim and not close)
+  return close and close_braces(result) or result
 end
 
 function M.complete(kind, input, context)

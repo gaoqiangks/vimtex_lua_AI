@@ -122,12 +122,14 @@ local function input_to_filename(input, root)
   if paths.is_abs(file) then
     return file
   end
-  local candidate = root .. "/" .. file
+  local candidate = root ~= "" and root .. "/" .. file or file
   if vim.fn.filereadable(candidate) == 1 then
     return candidate
   end
-  candidate = require("vimtex.kpsewhich").find(file)
-  return vim.fn.filereadable(candidate) == 1 and candidate or file
+  local found = require("vimtex.kpsewhich").find(file)
+  -- Keep watching the project path while an input is missing. The editor's
+  -- current directory may be unrelated to the root when it is restored.
+  return vim.fn.filereadable(found) == 1 and found or candidate
 end
 
 function M.texorpdfstring(title)
@@ -405,8 +407,16 @@ function M.parse_preamble(file, opts)
     return util.copy_list(current.lines)
   end
   local valid = current.dependencies ~= nil
+  local checked
+  if current.parallel and not vim.in_fast_event() then
+    checked = {}
+    check_siblings(current.parallel, checked)
+  end
   for dependency, signature in pairs(current.dependencies or {}) do
-    if file_signature(dependency) ~= signature then
+    if
+      (checked and checked[dependency] or file_signature(dependency))
+      ~= signature
+    then
       valid = false
       break
     end
@@ -415,6 +425,13 @@ function M.parse_preamble(file, opts)
     current.dependencies = {}
     current.lines =
       parse_preamble_recursive(file, opts.root, current.dependencies)
+    current.parallel = nil
+    if vim.tbl_count(current.dependencies) > 1 and util.is_9p(opts.root) then
+      current.parallel = {}
+      for dependency in pairs(current.dependencies) do
+        table.insert(current.parallel, { file = dependency })
+      end
+    end
   end
   return util.copy_list(current.lines or {})
 end

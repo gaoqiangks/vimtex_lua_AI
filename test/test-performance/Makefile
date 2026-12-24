@@ -4,6 +4,7 @@ MYVIM ?= nvim --clean --headless
 
 test:
 	@INMAKE=1 $(MYVIM) -u test.lua
+	@$(MYVIM) -l completion.lua
 
 benchmark:
 	@$(MYVIM) -l benchmark.lua

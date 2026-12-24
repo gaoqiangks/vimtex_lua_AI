@@ -1004,6 +1004,13 @@ OPTIONS                                                        *vimtex-options*
 *g:vimtex_cache_persistent*
   Specify whether to use persistent caching.
 
+  Citation completion stores formatted candidates for each external .bib
+  file in |g:vimtex_cache_root|. Projects using the same file can reuse
+  this cache. File changes, a different parser backend or a change to the
+  display formats cause the candidates to be rebuilt. Inline \bibitem
+  entries stay local to the project. Use |:VimtexClearCache| bibcomplete
+  to clear the shared citation candidates.
+
   Default value: 1
 
 *g:vimtex_compiler_enabled*
