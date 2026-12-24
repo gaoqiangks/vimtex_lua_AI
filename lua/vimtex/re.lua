@@ -105,18 +105,18 @@ local values = {
   },
 }
 
--- Keep the compiled patterns local to one parse or one buffer's fold state.
-function M.cached_match()
+-- Scope compiled expressions to one parse or buffer. A false entry tells
+-- callers to use match() or matchstrpos() for that pattern.
+function M.cached_regex()
   local sensitive, insensitive = {}, {}
-  return function(text, pattern)
+  return function(pattern)
     local ignore = vim.o.ignorecase
     local cache = ignore and insensitive or sensitive
     local re = cache[pattern]
     if re == nil then
       -- match() honors ignorecase even with smartcase enabled. Prepending
-      -- \c would override an explicit \C or displace an engine selector.
+      -- \c would override an explicit \C. Keep any engine selector first.
       local explicit = pattern:find([[\C]], 1, true)
-        or pattern:find([[\%#=]], 1, true)
       local ok
       -- match() clears cpoptions. vim.regex() would interpret bracket
       -- escapes differently with cpo-l, and ~ can depend on a later :s.
@@ -125,11 +125,28 @@ function M.cached_match()
         and not vim.o.cpoptions:find("l", 1, true)
         and not pattern:find("~", 1, true)
       then
-        ok, re = pcall(vim.regex, (ignore and [[\c]] or "") .. pattern)
+        local source = pattern
+        if ignore then
+          local engine = pattern:match [=[^\%%#=[012]]=]
+          source = engine and engine .. [[\c]] .. pattern:sub(#engine + 1)
+            or [[\c]] .. pattern
+        end
+        ok, re = pcall(vim.regex, source)
       end
       re = ok and re or false
       cache[pattern] = re
     end
+    return re
+  end
+end
+
+function M.cached_match()
+  local compile = M.cached_regex()
+  return function(text, pattern)
+    if not pattern then
+      return false
+    end
+    local re = compile(pattern)
     if re then
       return re:match_str(text) ~= nil
     end

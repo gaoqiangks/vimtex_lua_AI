@@ -65,6 +65,55 @@ write("child.tex", {
 }, 1700000010)
 vim.cmd("silent edit " .. vim.fn.fnameescape(main))
 
+test("a candidate rebuild checks each source once", function()
+  local complete = require "vimtex.complete"
+  local stat, checked = vim.uv.fs_stat, {}
+  local ok, err = pcall(function()
+    vim.uv.fs_stat = function(path, ...)
+      if path:sub(-4) == ".tex" then
+        checked[path] = (checked[path] or 0) + 1
+      end
+      return stat(path, ...)
+    end
+    assert(#complete.complete("cmd", "oldchild") == 1)
+  end)
+  vim.uv.fs_stat = stat
+  assert(ok, err)
+  for _, name in ipairs { "main.tex", "settings.tex", "child.tex" } do
+    assert(checked[directory .. "/" .. name] == 1, name)
+  end
+end)
+
+test(
+  "repeated inputs preserve order and a consistent source snapshot",
+  function()
+    local input = [[\input{shared}]]
+    local file = write("repeated.tex", { input, "between", input })
+    local child = write("shared.tex", { "old", [[\input{repeated}]] })
+    local opts = { root = directory, detailed = false }
+    local signature, lines = tex.snapshot(file, opts)
+    assert(vim.deep_equal(tex.parse_files(file, opts), { file, child }))
+    write("shared.tex", { "new content" })
+    assert(signature ~= tex.signature(file, opts))
+    assert(vim.deep_equal(lines(), {
+      input,
+      "old",
+      [[\input{repeated}]],
+      "between",
+      input,
+      "old",
+      [[\input{repeated}]],
+    }))
+    assert(vim.deep_equal(tex.parse(file, opts), {
+      input,
+      "new content",
+      "between",
+      input,
+      "new content",
+    }))
+  end
+)
+
 test("preamble refreshes included files with older mtimes", function()
   local options = { root = directory }
   local initial = tex.parse_preamble(main, options)
@@ -228,6 +277,96 @@ test("cached regex predicates preserve match() semantics", function()
   vim.o.ignorecase, vim.o.cpoptions = ignorecase, cpoptions
   assert(ok, err)
 end)
+
+test("verbatim indentation avoids rescanning every preceding line", function()
+  vim.cmd "enew"
+  local syntax = require "vimtex.syntax"
+  local stack, queries = syntax.stack, 0
+  local ok, err = pcall(function()
+    local indent = require "vimtex.indent.tex"
+    indent.setup()
+    local lines = { "BEGIN" }
+    for _ = 1, 40 do
+      lines[#lines + 1] = "   code"
+    end
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    vim.cmd "syntax region texVerbZone start=/BEGIN/ end=/END/"
+    syntax.stack = function(...)
+      queries = queries + 1
+      return stack(...)
+    end
+    for i = 2, #lines do
+      assert(indent.indent(i) == 3)
+    end
+    assert(queries <= 2 * #lines, queries)
+  end)
+  syntax.stack = stack
+  vim.cmd "bwipeout!"
+  assert(ok, err)
+end)
+
+test(
+  "delimiter counts respect byte offsets, comments and case changes",
+  function()
+    local saved = vim.g.vimtex_indent_delims
+    local ignore = vim.o.ignorecase
+    vim.cmd "enew"
+    local ok, err = pcall(function()
+      vim.bo.shiftwidth = 2
+      vim.g.vimtex_indent_delims = {
+        open = { [[\%#=1OPEN]] },
+        close = { [[\CEND]] },
+        include_modified_math = 0,
+      }
+      local indent = require "vimtex.indent.tex"
+      indent.setup()
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+        "  END中文OPENopen% END",
+        "  end",
+        "  ENDOPEN",
+        "    ENDEND",
+      })
+      for _, value in ipairs { false, true, false } do
+        vim.o.ignorecase = value
+        assert(indent.indent(2) == (value and 6 or 4))
+        assert(indent.indent(3) == 0)
+        assert(indent.indent(4) == 0)
+        assert(indent.indent(5) == 4)
+      end
+    end)
+    vim.g.vimtex_indent_delims, vim.o.ignorecase = saved, ignore
+    vim.cmd "bwipeout!"
+    assert(ok, err)
+  end
+)
+
+test(
+  "quickfix resolves repeated box warnings and errors without a file",
+  function()
+    local warning = [[Overfull \hbox (2.0pt too wide) at line 3]]
+    local first = write("one.tex", {})
+    local second = write("two.tex", {})
+    local log = write("boxes.log", {
+      "header",
+      "(" .. first,
+      warning,
+      ")",
+      "(" .. second,
+      warning,
+    })
+    vim.fn.setqflist({
+      { text = warning, type = "W", lnum = 3 },
+      { text = warning, type = "W", lnum = 3 },
+      { text = "! Emergency stop.", type = "E" },
+    }, "r")
+    require("vimtex.qf.latexlog").fix_paths(main, log)
+    local entries = vim.fn.getqflist()
+    for i, file in ipairs { first, second, main } do
+      assert(vim.api.nvim_buf_get_name(entries[i].bufnr) == file)
+    end
+    assert(entries[3].text == "Emergency stop (fatal error)!")
+  end
+)
 
 test("syntax group lookup preserves ignorecase and regex semantics", function()
   vim.cmd "enew"

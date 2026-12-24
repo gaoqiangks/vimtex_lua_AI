@@ -857,9 +857,9 @@ function M.get_matchers()
   return matchers
 end
 
-function M.parse(file)
+function M.parse(file, content)
   local entries = {}
-  local content = tex.parse(file)
+  content = content or tex.parse(file)
   local matchers = M.get_matchers()
   local line_matches = require("vimtex.re").cached_match()
   local max_level = 0

@@ -138,8 +138,8 @@ function M.input_parser(line, current_file, root)
   return result
 end
 
-local function parse_current(file, root, current)
-  current.lines, current.includes = {}, {}
+local function parse_current(file, root, signature)
+  local current = { lines = {}, includes = {}, signature = signature }
   local input_pattern = vim.g["vimtex#re#tex_input"]
     .. [[|^\s*\\loadglsentries]]
   for line_number, line in ipairs(util.readfile(file)) do
@@ -159,19 +159,39 @@ local function parse_current(file, root, current)
       end
     end
   end
+  return current
 end
 
-local function parse_recursive(file, root, store, active, parsed, detailed)
+-- A reader lives for one synchronous request. Reuse the files checked
+-- while computing the signature if the caller also needs their lines.
+local function source_reader()
+  local store = cache.open("parser_tex", {
+    ["local"] = true,
+    persistent = false,
+    default = {},
+  })
+  local checked = {}
+  return function(file, root)
+    local key = root .. "\0" .. file
+    if not checked[key] then
+      local current = store:get(key)
+      local signature = file_signature(file)
+      if signature ~= current.signature then
+        current = parse_current(file, root, signature)
+        store:set(key, current)
+      end
+      checked[key] = current
+    end
+    return checked[key]
+  end
+end
+
+local function parse_recursive(file, root, read, active, parsed, detailed)
   if active[file] then
     return
   end
   active[file] = true
-  local current = store:get(root .. "\0" .. file)
-  local signature = file_signature(file)
-  if signature ~= current.signature then
-    current.signature = signature
-    parse_current(file, root, current)
-  end
+  local current = read(file, root)
   for _, value in ipairs(current.lines or {}) do
     if value[1] then
       parsed[#parsed + 1] = detailed and value or value[3]
@@ -179,7 +199,7 @@ local function parse_recursive(file, root, store, active, parsed, detailed)
       parse_recursive(
         value.file,
         value.new_root,
-        store,
+        read,
         active,
         parsed,
         detailed
@@ -189,40 +209,19 @@ local function parse_recursive(file, root, store, active, parsed, detailed)
   active[file] = nil
 end
 
-local function parse_files_recursive(file, root, store, active, signatures)
-  active = active or {}
+local function walk_files(file, root, read, active, visit)
   if active[file] then
-    return {}
+    return
   end
   active[file] = true
-  local current = store:get(root .. "\0" .. file)
-  local signature = file_signature(file)
-  if signature ~= current.signature then
-    current.signature = signature
-    parse_current(file, root, current)
-  end
-  if signatures then
-    signatures[#signatures + 1] = root .. "\0" .. file .. "\0" .. signature
-  end
-  if signature == "missing" then
-    active[file] = nil
-    return {}
-  end
-  local files = { file }
-  for _, included in ipairs(current.includes or {}) do
-    vim.list_extend(
-      files,
-      parse_files_recursive(
-        included.file,
-        included.new_root,
-        store,
-        active,
-        signatures
-      )
-    )
+  local current = read(file, root)
+  visit(file, root, current.signature)
+  if current.signature ~= "missing" then
+    for _, included in ipairs(current.includes or {}) do
+      walk_files(included.file, included.new_root, read, active, visit)
+    end
   end
   active[file] = nil
-  return files
 end
 
 local function read_lines_until(file, callback)
@@ -258,18 +257,12 @@ local function read_lines_until(file, callback)
   end
 end
 
-function M.parse(file, opts)
-  opts = options(opts)
-  local store = cache.open("parser_tex", {
-    ["local"] = true,
-    persistent = false,
-    default = { ftime = -2 },
-  })
+local function parse_lines(file, opts, read)
   local parsed = {}
   parse_recursive(
     file,
     opts.root,
-    store,
+    read,
     {},
     parsed,
     opts.detailed ~= false and opts.detailed ~= 0
@@ -277,28 +270,44 @@ function M.parse(file, opts)
   return parsed
 end
 
-function M.parse_files(file, opts)
-  opts = options(opts)
-  local store = cache.open("parser_tex", {
-    ["local"] = true,
-    persistent = false,
-    default = { ftime = -2 },
-  })
-  return util.uniq_unsorted(parse_files_recursive(file, opts.root, store))
+function M.parse(file, opts)
+  return parse_lines(file, options(opts), source_reader())
 end
 
----Fingerprint the complete inclusion tree without copying all its lines.
----Unlike the maximum mtime, this detects deletion and restored/older files.
-function M.signature(file, opts)
+function M.parse_files(file, opts)
+  local files = {}
+  walk_files(
+    file,
+    options(opts).root,
+    source_reader(),
+    {},
+    function(path, _, signature)
+      if signature ~= "missing" then
+        files[#files + 1] = path
+      end
+    end
+  )
+  return util.uniq_unsorted(files)
+end
+
+---Fingerprint the inclusion tree and defer flattening until a cache miss.
+---Use the returned reader only within this request.
+function M.snapshot(file, opts)
   opts = options(opts)
-  local store = cache.open("parser_tex", {
-    ["local"] = true,
-    persistent = false,
-    default = {},
-  })
+  local read = source_reader()
   local signatures = {}
-  parse_files_recursive(file, opts.root, store, {}, signatures)
-  return table.concat(signatures, "\0")
+  walk_files(file, opts.root, read, {}, function(path, root, signature)
+    signatures[#signatures + 1] = root .. "\0" .. path .. "\0" .. signature
+  end)
+  return table.concat(signatures, "\0"),
+    function()
+      return parse_lines(file, opts, read)
+    end
+end
+
+function M.signature(file, opts)
+  local signature = M.snapshot(file, opts)
+  return signature
 end
 
 local function parse_preamble_recursive(file, root, parsed_files)

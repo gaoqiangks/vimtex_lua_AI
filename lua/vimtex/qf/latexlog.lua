@@ -64,9 +64,6 @@ local function set_errorformat()
 end
 
 local function fix_hbox(entry, log, root, cache)
-  if not entry.text:match "Underfull" and not entry.text:match "Overfull" then
-    return false
-  end
   local indices = cache.text_indices[entry.text]
   if not indices then
     return false
@@ -125,8 +122,10 @@ local function is_readable(file, cache)
 end
 
 local function fix_invalid(entry, root, cache)
-  local info = vim.fn.getbufinfo(entry.bufnr)
-  local file = info[1] and info[1].name or ""
+  -- getbufinfo() also copies the buffer's variables, including b:vimtex.
+  local file = vim.api.nvim_buf_is_valid(entry.bufnr)
+      and vim.api.nvim_buf_get_name(entry.bufnr)
+    or ""
   if is_readable(file, cache) then
     return
   end
@@ -146,7 +145,7 @@ local function fix_invalid(entry, root, cache)
 end
 
 function M.fix_paths(main, log_file)
-  local quickfix, log = vim.fn.getqflist(), util.readfile(log_file)
+  local quickfix = vim.fn.getqflist()
   local root = vim.fn.fnamemodify(main, ":h")
   local cache = {
     index = {},
@@ -155,12 +154,14 @@ function M.fix_paths(main, log_file)
     text_occurrences = {},
     readable = {},
   }
-  if #log < 10000 then
-    for _, entry in ipairs(quickfix) do
-      if entry.text:match "Underfull" or entry.text:match "Overfull" then
-        cache.text_indices[entry.text] = {}
-      end
+  for _, entry in ipairs(quickfix) do
+    if entry.text:match "Underfull" or entry.text:match "Overfull" then
+      cache.text_indices[entry.text] = {}
     end
+  end
+  -- Only box warnings need a second pass over the original log.
+  local log = next(cache.text_indices) and util.readfile(log_file)
+  if log and #log < 10000 then
     for index, line in ipairs(log) do
       if cache.text_indices[line] then
         table.insert(cache.text_indices[line], index)
@@ -186,7 +187,7 @@ function M.fix_paths(main, log_file)
       end
       entry.bufnr = buffer
     end
-    if #log >= 10000 or not fix_hbox(entry, log, root, cache) then
+    if not log or #log >= 10000 or not fix_hbox(entry, log, root, cache) then
       fix_invalid(entry, root, cache)
     end
   end

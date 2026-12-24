@@ -1,9 +1,6 @@
 local M = {}
 local states = {}
 
-local function matches(text, pattern)
-  return pattern and vim.fn.match(text, pattern) >= 0
-end
 local function matchstr(text, pattern)
   return vim.fn.matchstr(text, pattern)
 end
@@ -20,7 +17,7 @@ end
 
 local constructors = {}
 
-constructors.preamble = function(cfg)
+constructors.preamble = function(cfg, matches)
   return vim.tbl_extend(
     "force",
     simple(
@@ -39,7 +36,7 @@ constructors.preamble = function(cfg)
   )
 end
 
-constructors.comment_pkg = function(cfg)
+constructors.comment_pkg = function(cfg, matches)
   local object = simple(
     "comment_pkg",
     { start = [[^\s*\\begin\s*{comment}]], ["end"] = [[^\s*\\end\s*{comment}]] }
@@ -123,7 +120,7 @@ constructors.comment_pkg = function(cfg)
   return vim.tbl_extend("force", object, cfg)
 end
 
-constructors.comments = function(cfg)
+constructors.comments = function(cfg, matches)
   local object = simple("comments", { start = [[^\s*%]] })
   object.opened = false
   function object:level(line, lnum, state)
@@ -152,7 +149,7 @@ constructors.comments = function(cfg)
   return vim.tbl_extend("force", object, cfg)
 end
 
-local function command_folder(name, cfg, kind)
+local function command_folder(name, cfg, kind, matches)
   local object = { name = name, re = {}, opened = 0, cmds = {} }
   object = vim.tbl_extend("force", object, cfg)
   local commands = table.concat(object.cmds, "|")
@@ -210,17 +207,17 @@ local function command_folder(name, cfg, kind)
   end
   return object
 end
-constructors.cmd_single = function(cfg)
-  return command_folder("cmd_single", cfg, "single")
+constructors.cmd_single = function(cfg, matches)
+  return command_folder("cmd_single", cfg, "single", matches)
 end
-constructors.cmd_single_opt = function(cfg)
-  return command_folder("cmd_single_opt", cfg, "single_opt")
+constructors.cmd_single_opt = function(cfg, matches)
+  return command_folder("cmd_single_opt", cfg, "single_opt", matches)
 end
-constructors.cmd_multi = function(cfg)
-  return command_folder("cmd_multi", cfg, "multi")
+constructors.cmd_multi = function(cfg, matches)
+  return command_folder("cmd_multi", cfg, "multi", matches)
 end
-constructors.cmd_addplot = function(cfg)
-  return command_folder("cmd_addplot", cfg, "addplot")
+constructors.cmd_addplot = function(cfg, matches)
+  return command_folder("cmd_addplot", cfg, "addplot", matches)
 end
 
 constructors.markers = function(cfg)
@@ -238,7 +235,11 @@ constructors.markers = function(cfg)
   }
   object.re.fold_re =
     vim.fn.escape(object.open .. "|" .. object.close, "{}%+*.")
+  local default_markers = object.open == "{{{" and object.close == "}}}"
   function object:level(line)
+    if default_markers and not line:find("%", 1, true) then
+      return
+    end
     local opening, closing =
       vim.fn.matchlist(line, self.re.start .. [[\(\d\?\)]]),
       vim.fn.matchlist(line, self.re["end"] .. [[\(\d\?\)]])
@@ -262,7 +263,7 @@ constructors.markers = function(cfg)
   return object
 end
 
-constructors.env_options = function(cfg)
+constructors.env_options = function(cfg, matches)
   local object = vim.tbl_extend("force", {
     name = "envs with options",
     re = {
@@ -287,7 +288,7 @@ constructors.env_options = function(cfg)
   return object
 end
 
-constructors.envs = function(cfg)
+constructors.envs = function(cfg, matches)
   local nc = vim.g["vimtex#re#not_comment"]
   local object = vim.tbl_extend("force", {
     name = "environments",
@@ -437,7 +438,7 @@ constructors.envs = function(cfg)
   return object
 end
 
-constructors.items = function(cfg)
+constructors.items = function(cfg, matches)
   local object =
     vim.tbl_extend("force", { name = "items", re = {}, state = {} }, cfg)
   local environments = [[\{%(]]
@@ -450,8 +451,6 @@ constructors.items = function(cfg)
   object.re.start, object.re["end"] =
     [[\v]] .. object.re.fold_re, [[\v]] .. object.re.fold_re_next
   function object:level(line, lnum, state, nextline)
-    local env_value = state.dict.envs and state.dict.envs:level(line, lnum)
-      or nil
     if matches(line, self.re.env_start) then
       table.insert(self.state, { folded = false })
     elseif matches(line, self.re.env_end) then
@@ -467,14 +466,15 @@ constructors.items = function(cfg)
       if matches(line, [[\v^\s*\\end\{]]) and next(current) == nil then
         table.remove(self.state)
       elseif next(current) then
+        local envs = state.dict.envs
         if
           matches(line, self.re.start) and not matches(nextline, self.re["end"])
         then
           current.folded = true
-          return env_value == "a1" and "a2" or "a1"
+          return envs and envs:level(line, lnum) == "a1" and "a2" or "a1"
         elseif current.folded and matches(nextline, self.re["end"]) then
           current.folded = false
-          return env_value == "s1" and "s2" or "s1"
+          return envs and envs:level(line, lnum) == "s1" and "s2" or "s1"
         end
       end
     end
@@ -485,7 +485,7 @@ constructors.items = function(cfg)
   return object
 end
 
-constructors.sections = function(cfg)
+constructors.sections = function(cfg, matches)
   local object = vim.tbl_extend("force", {
     name = "sections",
     parse_levels = 0,
@@ -635,7 +635,7 @@ local function build_state()
   for name, defaults in pairs(vim.g.vimtex_fold_types_defaults or {}) do
     local cfg = config(name)
     if cfg.enabled ~= 0 and cfg.enabled ~= false and constructors[name] then
-      state.dict[name] = constructors[name](cfg)
+      state.dict[name] = constructors[name](cfg, state.matches)
     end
   end
   for _, name in ipairs(order) do
@@ -696,7 +696,7 @@ function M.text()
       and string.rep("-", vim.v.foldlevel - 2) .. vim.g.vimtex_fold_levelmarker
     or ""
   for _, object in ipairs(state.ordered) do
-    if matches(line, object.re.start) then
+    if state.matches(line, object.re.start) then
       local value = object:text(line, level)
       if value and value ~= "" then
         return value

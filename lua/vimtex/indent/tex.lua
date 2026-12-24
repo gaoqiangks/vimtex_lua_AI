@@ -24,10 +24,6 @@ vim.api.nvim_create_autocmd("OptionSet", {
   end,
 })
 
-local function matches(line, pattern)
-  return pattern ~= "" and vim.fn.match(line, pattern) >= 0
-end
-
 local function clean_line(line)
   local start = 1
   while true do
@@ -73,71 +69,47 @@ local function previous_line(line_number)
   return line_number, line_number > 0 and clean_line(line) or ""
 end
 
-local function count(line, pattern)
-  if pattern == "" then
-    return 0
-  end
-  local total, start = 0, 0
+-- The cleaned text is a prefix of the buffer line. match_line() takes byte
+-- bounds, so repeated searches need neither a new regex nor a substring.
+local function count(config, lnum, line, pattern, start, limit)
+  -- A request for the next empty line may be past the end of the buffer.
+  local re = line ~= "" and config.compile(pattern)
+  local total, first, last = 0
+  start = start or 0
   while start <= #line do
-    local found = vim.fn.matchstrpos(line, pattern, start)
-    if found[2] < 0 then
+    local from, to
+    if re then
+      from, to = re:match_line(0, lnum - 1, start, #line)
+      if not from then
+        break
+      end
+      from, to = start + from, start + to
+    else
+      local found = vim.fn.matchstrpos(line, pattern, start)
+      from, to = found[2], found[3]
+    end
+    if from < 0 or (limit and from >= limit) then
       break
     end
-    total = total + 1
-    start = found[3] > found[2] and found[3] or found[3] + 1
+    total, first, last = total + 1, first or from, from
+    start = to > from and to or from + 1
   end
-  return total
-end
-
-local function count_open(line, opening, closing)
-  local found = vim.fn.matchstrpos(line, opening)
-  if found[2] < 0 then
-    return 0
-  end
-  local total, first = 0, found[2]
-  while found[2] >= 0 do
-    total = total + 1
-    local start = found[3] > found[2] and found[3] or found[3] + 1
-    found = vim.fn.matchstrpos(line, opening, start)
-  end
-  found = vim.fn.matchstrpos(line, closing, first)
-  while found[2] >= 0 do
-    total = total - 1
-    local start = found[3] > found[2] and found[3] or found[3] + 1
-    found = vim.fn.matchstrpos(line, closing, start)
-  end
-  return math.max(total, 0)
-end
-
-local function count_close(line, opening, closing)
-  local found = vim.fn.matchstrpos(line, closing)
-  if found[2] < 0 then
-    return 0
-  end
-  local total, last = 0, found[2]
-  while found[2] >= 0 do
-    total, last = total + 1, found[2]
-    local start = found[3] > found[2] and found[3] or found[3] + 1
-    found = vim.fn.matchstrpos(line, closing, start)
-  end
-  found = vim.fn.matchstrpos(line, opening)
-  while found[2] >= 0 and found[2] < last do
-    total = total - 1
-    local start = found[3] > found[2] and found[3] or found[3] + 1
-    found = vim.fn.matchstrpos(line, opening, start)
-  end
-  return math.max(total, 0)
+  return total, first, last
 end
 
 local function parse_amp_context(config, context, line_number, only_amp)
+  local matches = config.matches
   local depth = 1
   line_number = vim.fn.prevnonblank(line_number - 1)
   while line_number >= 1 do
     local line = get_line(line_number)
-    if matches(line, config.depth_end) then
+    local command = line:find("\\", 1, true)
+    if
+      (command or line:find("}", 1, true)) and matches(line, config.depth_end)
+    then
       depth = depth + 1
     end
-    if matches(line, config.depth_begin) then
+    if command and matches(line, config.depth_begin) then
       depth = depth - 1
       if depth == 0 then
         context.init_lnum, context.init_line = line_number, line
@@ -145,7 +117,7 @@ local function parse_amp_context(config, context, line_number, only_amp)
         break
       end
     end
-    if depth == 1 and matches(line, config.amp) then
+    if depth == 1 and line:find("&", 1, true) and matches(line, config.amp) then
       if context.amp_ind < 0 then
         context.amp_ind = vim.fn.strdisplaywidth(
           vim.fn.strpart(line, 0, vim.fn.match(line, config.amp))
@@ -177,14 +149,19 @@ local function indent_amps(config, line_number, line, previous_number, previous)
   if not config.ampersands then
     return context.prev_ind, context
   end
-  local aligned = matches(line, config.align)
+  local matches = config.matches
+  local has_amp = line:find("&", 1, true)
+  local aligned = has_amp and matches(line, config.align)
   if
-    aligned
-    or matches(line, config.amp)
-    or matches(line, [[^\v\s*\\%(end|])]])
+    not (
+      aligned
+      or (has_amp and matches(line, config.amp))
+      or matches(line, [[^\v\s*\\%(end|])]])
+    )
   then
-    parse_amp_context(config, context, line_number, aligned)
+    return context.prev_ind, context
   end
+  parse_amp_context(config, context, line_number, aligned)
   if aligned then
     context.finished = true
     local difference = vim.fn.strdisplaywidth(
@@ -194,10 +171,7 @@ local function indent_amps(config, line_number, line, previous_number, previous)
     )
     return context.amp_ind - difference, context
   end
-  if
-    context.amp_ind >= 0
-    and (matches(line, [[^\v\s*\\%(end|])]]) or matches(line, config.amp))
-  then
+  if context.amp_ind >= 0 then
     context.prev_lnum, context.prev_line = context.init_lnum, context.init_line
     return context.init_ind, context
   end
@@ -205,6 +179,7 @@ local function indent_amps(config, line_number, line, previous_number, previous)
 end
 
 local function indent_envs(config, line, previous)
+  local matches = config.matches
   local indent = 0
   if
     matches(previous, config.env_begin)
@@ -224,6 +199,7 @@ local function indent_envs(config, line, previous)
 end
 
 local function indent_items(config, line, previous, previous_number)
+  local matches = config.matches
   if config.lists_empty then
     return 0
   end
@@ -263,22 +239,33 @@ local function indent_items(config, line, previous, previous_number)
   return 0
 end
 
-local function indent_delims(config, line, previous)
+local function indent_delims(config, lnum, line, prev_lnum, previous)
   if config.delim_trivial then
     return 0
   end
+  local opens, first = count(config, prev_lnum, previous, config.open)
   if config.delim_options.close_indented == 1 then
     return config.sw
-      * (count(previous, config.open) - count(previous, config.close))
+      * (opens - count(config, prev_lnum, previous, config.close))
   end
-  return config.sw
-    * (
-      count_open(previous, config.open, config.close)
-      - count_close(line, config.open, config.close)
+  -- Ignore closing delimiters before the first opening on the previous
+  -- line and openings after the last closing on the current line.
+  if first then
+    opens = math.max(
+      0,
+      opens - count(config, prev_lnum, previous, config.close, first)
     )
+  end
+  local closes, _, last = count(config, lnum, line, config.close)
+  if last then
+    closes =
+      math.max(0, closes - count(config, lnum, line, config.open, 0, last))
+  end
+  return config.sw * (opens - closes)
 end
 
 local function indent_conditionals(config, line, previous)
+  local matches = config.matches
   local conditional = config.conditionals
   if config.conditionals_empty then
     return 0
@@ -302,6 +289,14 @@ local function indent_conditionals(config, line, previous)
 end
 
 local function indent_tikz(config, line_number, previous)
+  local matches = config.matches
+  -- Only a command without a terminator or a standalone terminator can
+  -- change the indent. Avoid querying syntax on the previous line otherwise.
+  local starts = matches(previous, config.tikz_commands)
+  local stops = matches(previous, [[;\s*$]])
+  if starts == stops then
+    return 0
+  end
   local state = vim.b.vimtex
   if
     type(state) ~= "table"
@@ -322,15 +317,11 @@ local function indent_tikz(config, line_number, previous)
   end
   local environment = vim.fn.search([[\\begin\s*{tikzpicture\*\?}]], "bn")
   if environment > 0 and environment < line_number then
-    local starts, stops =
-      matches(previous, config.tikz_commands), matches(previous, [[;\s*$]])
-    if starts and not stops then
+    if starts then
       return config.sw
     end
-    if not starts and stops then
-      local context = table.concat(vim.fn.getline(environment, line_number - 1))
-      return -config.sw * (matches(context, config.tikz_commands) and 1 or 0)
-    end
+    local context = table.concat(vim.fn.getline(environment, line_number - 1))
+    return -config.sw * (matches(context, config.tikz_commands) and 1 or 0)
   end
   return 0
 end
@@ -340,15 +331,20 @@ function M.indent(line_number)
   if not config then
     return 0
   end
+  local line = get_line(line_number)
+  -- Nonempty verbatim lines keep their indent. Walking back to the opening
+  -- environment for each of them makes large code listings quadratic.
+  local verbatim = in_verbatim(line_number, line)
+  if verbatim and line ~= "" then
+    return vim.fn.indent(line_number)
+  end
   local previous_number, previous =
     previous_line(vim.fn.prevnonblank(line_number - 1))
   if previous_number == 0 then
     return vim.fn.indent(line_number)
   end
-  local line = get_line(line_number)
-  if in_verbatim(line_number, line) then
-    return line == "" and vim.fn.indent(previous_number)
-      or vim.fn.indent(line_number)
+  if verbatim then
+    return vim.fn.indent(previous_number)
   end
   line = clean_line(line)
 
@@ -360,7 +356,8 @@ function M.indent(line_number)
   previous_number, previous = amp.prev_lnum, amp.prev_line
   indent = indent + indent_envs(config, line, previous)
   indent = indent + indent_items(config, line, previous, previous_number)
-  indent = indent + indent_delims(config, line, previous)
+  indent = indent
+    + indent_delims(config, line_number, line, previous_number, previous)
   indent = indent + indent_conditionals(config, line, previous)
   if config.tikz then
     indent = indent + indent_tikz(config, previous_number, previous)
@@ -407,13 +404,18 @@ function M.setup()
     end
   end
   local buffer = vim.api.nvim_get_current_buf()
+  local matches = require("vimtex.re").cached_match()
   configs[buffer] = {
+    compile = require("vimtex.re").cached_regex(),
+    matches = function(line, pattern)
+      return pattern ~= "" and matches(line, pattern)
+    end,
     sw = vim.fn.shiftwidth(),
     ampersands = vim.g.vimtex_indent_on_ampersands ~= 0,
     tikz = vim.g.vimtex_indent_tikz_commands ~= 0,
     amp = not_backslash .. [[\&]],
     align = "^[ \\t\\\\]*" .. not_backslash .. [[\&]],
-    depth_begin = not_backslash .. [=[\\%(begin\s*\{|[|\w+\{\s*$)]=],
+    depth_begin = not_backslash .. [=[\\%(begin\s*\{|\[|\w+\{\s*$)]=],
     depth_end = not_backslash .. [=[\\end\s*\{\w+\*?}|^\s*%(}|\\])]=],
     env_begin = [=[\\begin{.*}\|\\\@<!\\\[]=],
     env_end = [=[\\end{.*}\|\\\]]=],

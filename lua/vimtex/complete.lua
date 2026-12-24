@@ -1,6 +1,7 @@
 local M = {}
 local paths = require "vimtex.paths"
 local parser = require "vimtex.parser"
+local tex = require "vimtex.parser.tex"
 local util = require "vimtex.util"
 local complete_dir = vim.fn.fnamemodify(
   debug.getinfo(1, "S").source:sub(2),
@@ -186,8 +187,9 @@ local function complete_bib(regex)
         and (stat.size .. ":" .. stat.mtime.sec .. ":" .. stat.mtime.nsec)
       or "missing"
   end
-  signature[#signature + 1] =
-    require("vimtex.parser.tex").signature(project.tex, { root = project.root })
+  local sources, read_lines =
+    tex.snapshot(project.tex, { root = project.root, detailed = false })
+  signature[#signature + 1] = sources
   signature = table.concat(signature, "\0")
   local cached = bib_candidate_cache[project.tex]
   local result
@@ -200,7 +202,7 @@ local function complete_bib(regex)
         result[#result + 1] = candidate_from_bib(entry)
       end
     end
-    for _, line in ipairs(parser.tex(project.tex, { detailed = false })) do
+    for _, line in ipairs(read_lines()) do
       local key = line:find("\\bibitem", 1, true)
           and (line:match "\\bibitem%s*%b[]%s*{([^}]*)" or line:match "\\bibitem%s*{([^}]*)")
         or ""
@@ -419,9 +421,7 @@ local function load_package(package, kind)
   return kind and (result[kind] or {}) or result
 end
 
-local function document_candidates()
-  local project = require("vimtex.state").get(vim.b.vimtex_id)
-  local lines = parser.tex(project.tex, { detailed = false })
+local function document_candidates(lines)
   local result = parse_source(lines, "local")
   if (vim.b.vimtex.packages or {}).glossaries then
     local source = table.concat(lines, "\n")
@@ -454,19 +454,18 @@ local function complete_commands(regex, kind)
   local state = vim.b.vimtex
   local package_names = vim.tbl_keys(state.packages or {})
   table.sort(package_names)
+  local sources, read_lines =
+    tex.snapshot(project.tex, { root = project.root, detailed = false })
   local signature = table.concat({
     tostring(command_candidate_generation),
     tostring(state.documentclass or ""),
     table.concat(package_names, "\0"),
-    require("vimtex.parser.tex").signature(
-      project.tex,
-      { root = project.root }
-    ),
+    sources,
   }, "\1")
   local cache_key = project.tex .. "\0" .. kind
   local cached = command_candidate_cache[cache_key]
   if not cached or cached.signature ~= signature then
-    local result = document_candidates()
+    local result = document_candidates(read_lines())
     for _, package in ipairs(packages()) do
       local package_result = load_package(package)
       vim.list_extend(result.cmd, package_result.cmd or {})

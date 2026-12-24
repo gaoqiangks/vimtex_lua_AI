@@ -15,6 +15,11 @@ and optimizing frequently used parsing and editing paths.
 
 ## Performance
 
+The [2026-12-25 performance audit](test/test-performance/audit-2026-12-25.md)
+reports a 28% reduction in thesis indentation time, 44% for fold recomputation
+and 72% for loading 500 quickfix errors. Rebuilding command candidates on a
+WSL Windows mount took 26 ms, down from 50 ms.
+
 The [2026-11-30 performance audit](test/test-performance/audit-2026-11-30.md)
 measures editing latency, startup, and completion on Linux and Windows-mounted
 projects. The [follow-up measurements](test/test-performance/audit-2026-11-30.md#implemented-follow-up)

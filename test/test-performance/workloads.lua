@@ -52,6 +52,26 @@ function workloads.indent()
   assert(vim.b.changedtick > tick and vim.bo.modified)
 end
 
+function workloads.verbatim()
+  local file = directory .. "/listing.tex"
+  local lines = {
+    [[\documentclass{article}]],
+    [[\begin{document}]],
+    [[\begin{verbatim}]],
+  }
+  for i = 1, 160 do
+    lines[#lines + 1] = "  code  " .. i
+  end
+  lines[#lines + 1] = [[\end{verbatim}]]
+  lines[#lines + 1] = [[\end{document}]]
+  vim.fn.writefile(lines, file)
+  edit(file)
+  timed("verbatim_ms", function()
+    vim.cmd "silent normal! gg=G"
+  end)
+  assert(vim.deep_equal(lines, vim.api.nvim_buf_get_lines(0, 0, -1, false)))
+end
+
 function workloads.fold()
   vim.g.vimtex_fold_enabled = 1
   edit(fixtures .. "test-indentation-timing/thesis.tex")

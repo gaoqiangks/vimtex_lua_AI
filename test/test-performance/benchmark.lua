@@ -46,7 +46,11 @@ for i = 1, 100 do
   vim.fn.writefile({}, path .. "/image.png")
 end
 local results = {}
+local only = vim.env.VIMTEX_BENCH_ONLY
 local function bench(name, count, callback)
+  if only and only ~= name then
+    return
+  end
   callback()
   local samples = {}
   for batch = 1, 5 do
@@ -105,10 +109,13 @@ results.nvim = vim.version().major
   .. vim.version().minor
   .. "."
   .. vim.version().patch
+vim.cmd "silent %bwipeout!"
+assert(vim.fn.delete(directory, "rf") == 0)
+if only then
+  assert(results[only], "Unknown benchmark: " .. only)
+end
 print(vim.json.encode(results))
 if vim.env.VIMTEX_BENCH_OUT then
   vim.fn.writefile({ vim.json.encode(results) }, vim.env.VIMTEX_BENCH_OUT)
 end
-vim.cmd "silent %bwipeout!"
-assert(vim.fn.delete(directory, "rf") == 0)
 vim.cmd "qall!"

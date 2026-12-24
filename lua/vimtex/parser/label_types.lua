@@ -132,8 +132,9 @@ local function scan(file, root, index, dependencies)
     return
   end
   local opts = { root = root, detailed = false }
-  dependencies[file] = tex.signature(file, opts)
-  local text = table.concat(tex.parse(file, opts), "\n")
+  local signature, read_lines = tex.snapshot(file, opts)
+  dependencies[file] = signature
+  local text = table.concat(read_lines(), "\n")
   local names, floats, lists = index.names, index.floats, index.lists
   local types, words, cref_names = index.types, index.words, index.cref_names
   local stack = { {} }

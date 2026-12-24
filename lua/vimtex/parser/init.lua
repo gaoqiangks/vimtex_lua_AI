@@ -27,10 +27,11 @@ function M.toc(state)
     default = { entries = {}, ftime = -1 },
   })
   local current = store:get(state.tex)
-  local signature = tex.signature(state.tex, { root = state.root })
+  local signature, read_lines = tex.snapshot(state.tex, { root = state.root })
   if signature ~= current.signature then
+    current.entries =
+      require("vimtex.parser.toc").parse(state.tex, read_lines())
     current.signature = signature
-    current.entries = require("vimtex.parser.toc").parse(state.tex)
   end
   return vim.deepcopy(current.entries)
 end
