@@ -1,15 +1,16 @@
-# Performance audit, 2026-10-19
+# Performance benchmarks
 
-See the [latest completion and indentation results](optimization-2026-12-25.md)
-for comparisons with the previous Lua revision and upstream VimTeX.
-For the broader test with both plugins at their defaults, see the
-[2026-12-25 upstream comparison](upstream-2026-12-25.md) and its
-[paired samples](upstream-2026-12-25.csv).
+The [default-settings comparison](comparison-05a27b4.md) covers VimTeX Lua
+`05a27b4` and upstream VimTeX `c891395`. It includes reproduction steps for
+404 paired runs and eight standalone `:BibExport` measurements. The
+[CSV](comparison-05a27b4.csv) contains individual samples, medians and quartiles.
 
-See the [2026-12-25 audit](audit-2026-12-25.md) for the latest indentation,
-folding, completion and quickfix measurements. The
-[2026-11-30 audit](audit-2026-11-30.md) also compares filesystems and startup
-times.
+Earlier reports cover [completion and indentation optimizations](optimization-2026-12-25.md),
+the [previous upstream comparison](upstream-2026-12-25.md),
+[folding and quickfix](audit-2026-12-25.md) and
+[startup on different filesystems](audit-2026-11-30.md).
+
+## Performance audit, 2026-10-19
 
 This audit compares the Lua implementation at `9eb8f73` with the working-tree
 optimizations. It does not compare this project with upstream VimTeX.

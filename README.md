@@ -15,114 +15,47 @@ and optimizing frequently used parsing and editing paths.
 
 ## Performance
 
-The [latest measurements](test/test-performance/optimization-2026-12-25.md)
-compare the optimized runtime with both the previous Lua revision and
-upstream VimTeX using default settings. On two real projects, the first
-command completion with an empty cache took about 0.16 seconds, down from
-1.3 seconds. Reindenting the two chapters took 91–95% less time. With
-50,000 generated references, the first citation list after restarting
-Neovim took 188 ms, down from 1,250 ms.
+On two multi-file projects, VimTeX Lua cut the time to first redraw by
+**38–42%** with populated caches. On a five-line paper the difference was
+about 1 ms. Reindenting an entire chapter took **164–223 ms**, down from
+2.9–3.1 seconds with upstream VimTeX.
 
-The [earlier upstream comparison](test/test-performance/upstream-2026-12-25.md)
-also covers startup, project parsing, navigation, diagnostics and graphics.
+On 2026-12-25 we compared VimTeX Lua `05a27b4` and upstream VimTeX `c891395`
+in **404 paired runs** on Neovim 0.13.0 under WSL2. Both used their default
+settings, including Lua BibTeX parsing. Times are **medians in milliseconds**.
+Ratios above 1 favor VimTeX Lua.
 
-In the [comparison between Lua revisions](test/test-performance/audit-2026-12-25.md#follow-up-measurements),
-reindenting a 3,363-line thesis took 47% less time than at `3249364`. On a WSL
-Windows mount, rebuilding command candidates took 64% less time and filtered
-citation completion took 57% less time. The [first round](test/test-performance/audit-2026-12-25.md#first-round)
-also covers folding and quickfix performance.
-
-The [2026-11-30 performance audit](test/test-performance/audit-2026-11-30.md)
-measures editing latency, startup, and completion on Linux and Windows-mounted
-projects. The [follow-up measurements](test/test-performance/audit-2026-11-30.md#implemented-follow-up)
-cover the shipped improvements to indentation, folding, TOC construction and
-file completion on WSL Windows mounts.
-
-For a reproducible comparison of this implementation before and after the
-2026-10-19 performance audit, including cache-invalidation regression tests,
-see [the audit and benchmark instructions](test/test-performance/README.md).
-
-<details>
-<summary>Historical comparison with upstream on Neovim 0.12.4 (August 2026)</summary>
-
-The following benchmarks compare this Lua implementation with the upstream
-Vimscript implementation installed on the same machine. The startup and TeX
-parser rows were rerun on 2026-08-09 with Lua commit `ddbe380`, upstream
-VimTeX commit `853eb587`, Neovim 0.12.4, and a minimal configuration. The
-compiler, viewer, and folding were disabled; filetype plugins and syntax
-highlighting were enabled. Two real multi-file projects were tested:
-
-- `minisurf`: 66 TeX files, 27,733 lines, a 971-line main file, and 53
-  `\input` directives.
-- `functional-analysis-lecture`: 9 TeX files and 6,526 lines, stored on a
-  Windows-mounted OneDrive filesystem under WSL.
-
-| Project and benchmark | Lua implementation | Vimscript implementation | Result |
+| Operation | VimTeX Lua | Upstream | Upstream / Lua |
 |---|---:|---:|---:|
-| `minisurf`: startup median (20 runs) | 32.38 ms | 853.96 ms | 26.38x faster |
-| `minisurf`: parse the complete included project | 27.64 ms | 179.89 ms | 6.51x faster |
-| `minisurf`: memory growth during project parsing | 4.8 MiB | 15.9 MiB | about 70% lower |
-| `minisurf`: cached project parse | 1.95 ms | 51.34 ms | 26.33x faster |
-| `minisurf`: build the 1,436-entry table of contents | 470.6 ms | 1,202.7 ms | 2.56x faster |
-| `minisurf`: find an environment in a 3,048-line file | 0.0127 ms/call | 1.033 ms/call | about 81x faster |
-| `minisurf`: environment completion, first call with a warm package cache | 44.8 ms | 151.7 ms | 3.39x faster |
-| `minisurf`: environment completion, repeated call | 0.018 ms | 4.22 ms | about 236x faster |
-| `minisurf`: command completion, repeated call | 0.060 ms | 14.92 ms | about 249x faster |
-| `minisurf`: indent a 3,048-line file | 2,526.7 ms | 3,435.4 ms | 1.36x faster |
-| Lecture: startup median (20 runs) | 123.18 ms | 1,423.98 ms | 11.56x faster |
-| Lecture: parse the complete included project | 83.40 ms | 232.95 ms | 2.79x faster |
-| Lecture: memory growth during project parsing | 0.58 MiB | 4.13 MiB | about 86% lower |
-| Lecture: cached project parse | 18.49 ms | 34.54 ms | 1.87x faster |
-| Lecture: build the 259-entry table of contents | 137.8 ms | 375.1 ms | 2.72x faster |
-| Lecture: find an environment in a 2,597-line file | 0.0103 ms/call | 1.190 ms/call | about 116x faster |
-| Lecture: environment completion, first call with a warm package cache | 34.7 ms | 119.1 ms | 3.43x faster |
-| Lecture: environment completion, repeated call | 0.018 ms | 3.61 ms | about 196x faster |
-| Lecture: command completion, repeated call | 0.068 ms | 13.45 ms | about 199x faster |
-| Lecture: indent a 2,597-line file | 2,784.2 ms | 3,186.5 ms | 1.14x faster |
-| Parse a 2.2 MiB, 4,515-entry BibTeX file | 86.1 ms | 3,142.7 ms | 36.5x faster |
-| Repeated completion from that BibTeX file | 3.54 ms | 6.29 ms | 1.78x faster |
+| Start and redraw · minisurf | 56.09 | 97.10 | 1.73× |
+| Start and redraw · lecture on Windows mount | 80.17 | 130.06 | 1.62× |
+| Parse 26,614 included lines · minisurf | 38.75 | 58.70 | 1.51× |
+| Build a 1,435-entry table of contents · minisurf | 232.71 | 385.90 | 1.66× |
+| Check the preamble · lecture on Windows mount | 2.19 | 1.08 | 0.49× |
+| Reindent 3,049 lines · minisurf | 164.47 | 3103.48 | 18.87× |
+| Reindent 2,597 lines · lecture | 222.58 | 2888.86 | 12.98× |
+| First command completion, cold · minisurf | 146.59 | 562.71 | 3.84× |
+| Repeat command completion · minisurf | 0.65 | 20.88 | 32.03× |
+| Complete 100 image paths · Windows mount | 54.04 | 1611.35 | 29.82× |
+| First citation list after restart · 4,442 real entries | 20.32 | 26.91 | 1.32× |
+| First citation list, cold · 50,000 generated entries | 1045.94 | 3949.48 | 3.78× |
+| Repeat list in that cold process · 50,000 entries | 79.23 | 65.79 | 0.83× |
+| First citation list after restart · 50,000 generated entries | 181.90 | 215.49 | 1.18× |
+| Filter by full key · 50,000 generated entries | 7.54 | 68.71 | 9.11× |
 
-The rerun startup figures are medians of 20 measured runs after three warm-up
-runs. On `minisurf`, the means were 32.50 +/- 1.16 ms for Lua and 915.29 +/-
-92.03 ms for Vimscript; on the lecture project they were 124.86 +/- 6.32 ms
-and 1,445.53 +/- 144.85 ms. Project parsing figures are means of ten clean
-Neovim processes. The corresponding standard deviations were 4.72/3.81 ms
-for the full `minisurf` parse, 0.13/1.10 ms for its cached parse, 9.89/15.45 ms
-for the full lecture parse, and 1.88/2.49 ms for its cached parse (Lua/Vimscript).
-Both implementations returned the same 26,576 included lines for `minisurf`
-and 5,998 included lines for the lecture project. They also produced the same
-TOC entry counts, normalized TOC content, BibTeX entries, and quickfix entry
-counts. Surrounding-environment figures use 5,000 post-warm-up calls at nested
-environments in the largest representative files.
-Completion timings use a populated persistent package cache, as expected after
-the first completion request following installation. The first-call rows still
-start in a new Neovim process; the repeated-call rows are the mean of 500 calls
-in that process. The Lua implementation additionally caches the combined
-project candidates in memory and invalidates them on TeX edits and writes.
+Cold runs start with an empty plugin cache. Other runs reuse a previous
+process's cache. Upstream was faster at checking the lecture preamble and
+repeating the full citation list just after building the 50,000-entry cache.
 
-Syntax redraw was 1.20x faster on `minisurf` and effectively tied on the
-lecture project. LaTeX log parsing was 1.05x and 1.17x faster, respectively.
-These paths are dominated by Neovim's native syntax and `errorformat`
-machinery, so they provide less opportunity for Lua-side optimization.
+Citation keys and reindented text matched. For the prefix `a`, Lua returned
+two more command candidates and two fewer environment candidates on each
+real project.
 
-The lecture project is stored on `/mnt/c`, where WSL filesystem metadata and
-small-file reads are substantially slower than on the native Linux filesystem.
-These numbers intentionally retain that real-world placement. `minisurf` is
-stored on the native WSL filesystem. Startup includes installing VimTeX's
-buffer-local syntax rules; it does not include a user configuration, session
-manager, completion framework, compiler process, or PDF viewer.
+In a separate test, `:BibExport` wrote the 100 cited entries from a
+50,000-entry library in **46.45 ms**. Upstream has no equivalent command.
 
-The Lua implementation is substantially faster and uses less transient memory
-when parsing the complete project. Environment lookup uses a bounded,
-bidirectional chunk scanner: it searches outward from the cursor and normally
-reads only the lines between the cursor and the matching delimiters, instead
-of scanning the complete buffer. Results will vary with the document, machine,
-Neovim version, cursor position, and configuration. A complete user
-configuration may spend much of its startup time in session management, fuzzy
-finding, completion, LSP, or other plugins, so end-to-end startup gains can be
-smaller than this isolated VimTeX comparison.
-
-</details>
+[Full comparison, checks and reproduction steps](test/test-performance/comparison-05a27b4.md)
+· [Samples and quartiles (CSV)](test/test-performance/comparison-05a27b4.csv)
 
 [![Gitter](https://badges.gitter.im/vimtex-chat/community.svg)](https://gitter.im/vimtex-chat/community?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
 ![CI tests](https://github.com/lervag/vimtex/workflows/CI%20tests/badge.svg)
