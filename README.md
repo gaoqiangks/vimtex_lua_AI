@@ -351,8 +351,9 @@ by default and must be manually enabled.
   - internal method
   - [pplatex](https://github.com/stefanhepp/pplatex)
 - Compilation of selected part of document
-- Export the cited entries for submission with `:VimtexBibExport`. A project
-  using `ref.bib` writes `ref-cited.bib` in the project root. Use
+- Export the cited entries for submission with `:VimtexBibExport` or its
+  alias `:BibExport`. A project using `ref.bib` writes `ref-cited.bib` in
+  the project root. Use
   `:VimtexBibExport submission.bib` to choose a name, or
   `:VimtexBibExport! submission.bib` to replace an earlier export. See
   `:help :VimtexBibExport` for multiple libraries and citation dependencies.

@@ -97,6 +97,11 @@ local function tests()
   assert(exported:find("@book{other", 1, true))
   assert(not exported:find "unused" and not exported:find "uncited")
   assert(not exported:find "@comment")
+  vim.cmd "BibExport submission.bib"
+  assert(read "submission.bib" == exported)
+  write("submission.bib", { "previous export" })
+  vim.cmd "BibExport! submission.bib"
+  assert(read "submission.bib" == exported)
   run("", "error", "File exists")
   run("! db/ref.bib", "error", "source bibliography")
   assert(read "db/ref.bib" == original)
@@ -180,7 +185,7 @@ local function tests()
     [[\begin{document}\cite{needed}\end{document}]],
   })
   edit "large.tex"
-  run()
+  vim.cmd "BibExport"
   local data = read "large-cited.bib"
   assert(data == "@book{needed, title={" .. string.rep("x", 256 * 1024) .. "}}")
   local buf = vim.fn.bufadd(dir .. "/large.bib")

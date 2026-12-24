@@ -3958,6 +3958,10 @@ COMMANDS                                                      *vimtex-commands*
                           supplied, it parses the command under the cursor and
                           opens the most relevant documentation.
 
+                                             *:BibExport*
+                                             *:BibExport!*
+:BibExport[!] [file]      Short form of |:VimtexBibExport|.
+
                                              *:VimtexBibExport*
                                              *:VimtexBibExport!*
 :VimtexBibExport[!] [file]
