@@ -15,7 +15,15 @@ and optimizing frequently used parsing and editing paths.
 
 ## Performance
 
-In the [latest measurements](test/test-performance/audit-2026-12-25.md#follow-up-measurements),
+The [2026-12-25 comparison with upstream VimTeX](test/test-performance/upstream-2026-12-25.md)
+uses both plugins' defaults under Neovim 0.13.0. With populated caches, time
+to first redraw fell from 92 to 56 ms on `minisurf` and from 138 to 86 ms
+on the lecture project. Small files opened in about the same time. Repeated
+command completion was faster in Lua. Upstream was faster on both projects
+for the first command completion with an empty package cache. It also returned
+the first citation list sooner after restarting Neovim with a populated cache.
+
+In the [comparison between Lua revisions](test/test-performance/audit-2026-12-25.md#follow-up-measurements),
 reindenting a 3,363-line thesis took 47% less time than at `3249364`. On a WSL
 Windows mount, rebuilding command candidates took 64% less time and filtered
 citation completion took 57% less time. The [first round](test/test-performance/audit-2026-12-25.md#first-round)
@@ -30,6 +38,9 @@ file completion on WSL Windows mounts.
 For a reproducible comparison of this implementation before and after the
 2026-10-19 performance audit, including cache-invalidation regression tests,
 see [the audit and benchmark instructions](test/test-performance/README.md).
+
+<details>
+<summary>Historical comparison with upstream on Neovim 0.12.4 (August 2026)</summary>
 
 The following benchmarks compare this Lua implementation with the upstream
 Vimscript implementation installed on the same machine. The startup and TeX
@@ -107,6 +118,8 @@ Neovim version, cursor position, and configuration. A complete user
 configuration may spend much of its startup time in session management, fuzzy
 finding, completion, LSP, or other plugins, so end-to-end startup gains can be
 smaller than this isolated VimTeX comparison.
+
+</details>
 
 [![Gitter](https://badges.gitter.im/vimtex-chat/community.svg)](https://gitter.im/vimtex-chat/community?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
 ![CI tests](https://github.com/lervag/vimtex/workflows/CI%20tests/badge.svg)

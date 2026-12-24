@@ -1,5 +1,9 @@
 # Performance audit, 2026-10-19
 
+For a head-to-head test with both plugins at their defaults, see the
+[2026-12-25 upstream comparison](upstream-2026-12-25.md) and its
+[paired samples](upstream-2026-12-25.csv).
+
 See the [2026-12-25 audit](audit-2026-12-25.md) for the latest indentation,
 folding, completion and quickfix measurements. The
 [2026-11-30 audit](audit-2026-11-30.md) also compares filesystems and startup
