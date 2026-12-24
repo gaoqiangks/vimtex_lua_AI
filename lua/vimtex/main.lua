@@ -49,6 +49,16 @@ local buffer_modules = {}
 local disabled_mappings = {}
 
 local function init_lazy_modules(disabled)
+  if not disabled.bib then
+    vim.api.nvim_buf_create_user_command(0, "VimtexBibExport", function(opts)
+      require("vimtex.bib.export").run(opts.args, opts.bang)
+    end, {
+      nargs = "?",
+      bang = true,
+      complete = "file",
+      desc = "Export the project's cited bibliography entries",
+    })
+  end
   if not disabled.complete and module_enabled "complete" then
     vim.bo.omnifunc = "vimtex#complete#omnifunc"
   end

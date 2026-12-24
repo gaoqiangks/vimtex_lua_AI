@@ -8,7 +8,7 @@ local function compiler_file(state, extension)
   return state.compiler.get_file(extension)
 end
 
-local function validate(files)
+function M.resolve(files)
   local result = {}
   for _, file in ipairs(files) do
     if file ~= "" then
@@ -124,7 +124,7 @@ function M.files(by_path)
           end
         end
         if #bibs > 0 then
-          return validate(bibs)
+          return M.resolve(bibs)
         end
       end
     end
@@ -145,11 +145,11 @@ function M.files(by_path)
         end
       end
       if #bibs > 0 then
-        return validate(bibs)
+        return M.resolve(bibs)
       end
     end
   end
-  return validate(manual_files(state, by_path))
+  return M.resolve(manual_files(state, by_path))
 end
 
 return M

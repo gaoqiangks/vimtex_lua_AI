@@ -3958,6 +3958,41 @@ COMMANDS                                                      *vimtex-commands*
                           supplied, it parses the command under the cursor and
                           opens the most relevant documentation.
 
+                                             *:VimtexBibExport*
+                                             *:VimtexBibExport!*
+:VimtexBibExport[!] [file]
+                          Export the current project's cited entries to a
+                          standalone .bib file. Run this from the main file
+                          or an included chapter. The command leaves your
+                          TeX sources and original databases unchanged.
+>
+    :VimtexBibExport
+    :VimtexBibExport submission.bib
+    :VimtexBibExport! submission.bib
+<
+                          With one library, ref.bib produces ref-cited.bib.
+                          With several libraries, paper.tex produces one
+                          merged paper-cited.bib. Relative paths start at
+                          the project root. The command adds the .bib suffix
+                          if omitted. Use ! to replace an existing export.
+                          It cannot overwrite a source database.
+
+                          A current .aux file supplies the citation keys
+                          after macro expansion. Otherwise VimTeX scans the
+                          source files, including unsaved edits. Save and
+                          compile first if you use custom citation macros
+                          or conditionals. \nocite{*} selects all entries.
+
+                          Entries retain their original fields and formatting.
+                          The export includes referenced @string definitions,
+                          preambles and dependencies such as crossref and
+                          xdata. Duplicate keys produce a warning and the
+                          first entry wins. Missing keys stop the export
+                          before writing the file.
+
+                          In your submission copy, point \bibliography or
+                          \addbibresource at the exported file.
+
                                              *:VimtexRefreshFolds*
 :VimtexRefreshFolds       Refresh folds, see |vimtex-zx|.
 
